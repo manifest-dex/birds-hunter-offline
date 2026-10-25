@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>BirdsHunterOffline</AssemblyName>
+    <RootNamespace>BirdsHunterOffline</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GamePath Condition="'$(GamePath)' == ''">..\..</GamePath>
+    <BepInExCore>$(GamePath)\BepInEx\core</BepInExCore>
+    <Interop>$(GamePath)\BepInEx\interop</Interop>
+    <NoWarn>CS0436;CS8981;CS0649</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="BepInEx.Core"><HintPath>$(BepInExCore)\BepInEx.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="BepInEx.Unity.IL2CPP"><HintPath>$(BepInExCore)\BepInEx.Unity.IL2CPP.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(BepInExCore)\0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>$(BepInExCore)\Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Common"><HintPath>$(BepInExCore)\Il2CppInterop.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmscorlib"><HintPath>$(Interop)\Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(Interop)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="PlayFab"><HintPath>$(Interop)\PlayFab.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(Interop)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(Interop)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="com.rlabrecque.steamworks.net"><HintPath>$(Interop)\com.rlabrecque.steamworks.net.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <Target Name="PackageMod" AfterTargets="Build">
+    <PropertyGroup>
+      <StageDir>$(IntermediateOutputPath)package</StageDir>
+      <ZipPath>$(OutputPath)BirdsHunterOffline.zip</ZipPath>
+    </PropertyGroup>
+    <RemoveDir Directories="$(StageDir)" />
+    <MakeDir Directories="$(StageDir)\BepInEx\plugins;$(StageDir)\BepInEx\core;$(StageDir)\dotnet" />
+    <Copy SourceFiles="$(GamePath)\winhttp.dll;$(GamePath)\doorstop_config.ini;$(GamePath)\.doorstop_version" DestinationFolder="$(StageDir)" />
+    <ItemGroup>
+      <BepInExCoreFiles Include="$(GamePath)\BepInEx\core\**\*.*" />
+      <DotnetRuntimeFiles Include="$(GamePath)\dotnet\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BepInExCoreFiles)" DestinationFiles="@(BepInExCoreFiles->'$(StageDir)\BepInEx\core\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(DotnetRuntimeFiles)" DestinationFiles="@(DotnetRuntimeFiles->'$(StageDir)\dotnet\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(StageDir)\BepInEx\plugins" />
+    <ZipDirectory SourceDirectory="$(StageDir)" DestinationFile="$(ZipPath)" Overwrite="true" />
+    <Message Importance="High" Text="Packaged mod archive -> $(ZipPath)" />
+  </Target>
+
+</Project>
