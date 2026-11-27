@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build installer
+        run: dotnet build installer/BirdsHunterInstaller.csproj -c Release
+
+      - name: Detection checks
+        run: dotnet run --project installer/tests -c Release
+
+      - name: Publish trimmed single file
+        run: >
+          dotnet publish installer/BirdsHunterInstaller.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:PublishTrimmed=true
+          -o out
+
+      - name: Smoke test the published exe
+        shell: pwsh
+        run: |
+          $exe = "out/BirdsHunterInstaller.exe"
+          if (-not (Test-Path $exe)) { throw "the installer was not published" }
+          Write-Host "size: $((Get-Item $exe).Length) bytes"
+
+          $version = (& $exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "--version exited $LASTEXITCODE" }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "--version printed '$version'" }
+          Write-Host "version: $version"
+
+          & $exe --detect | Out-Host
+          # 0 = found, 2 = no game on this runner. Anything else is a crash.
+          if ($LASTEXITCODE -notin 0, 2) { throw "--detect exited $LASTEXITCODE" }
+
+          & $exe --no-self-update --check | Out-Host
+          # 0 = release list read, 1 = GitHub refused (rate limit). Anything else is a crash.
+          if ($LASTEXITCODE -notin 0, 1) { throw "--check exited $LASTEXITCODE" }
+
+          & $exe --backups | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "--backups exited $LASTEXITCODE" }

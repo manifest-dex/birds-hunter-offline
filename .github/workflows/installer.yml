@@ -17,6 +17,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -32,15 +34,81 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
 
+      - name: Check the tag matches the installer version
+        shell: pwsh
+        run: |
+          [xml] $project = Get-Content installer/BirdsHunterInstaller.csproj
+          $declared = @($project.Project.PropertyGroup.Version | Where-Object { $_ }) | Select-Object -First 1
+          if (-not $declared) { throw "installer/BirdsHunterInstaller.csproj has no <Version>" }
+          $declared = $declared.Trim()
+          $tagVersion = "${{ steps.version.outputs.version }}"
+          if ($declared -ne $tagVersion) {
+            throw "tag ${{ steps.version.outputs.tag }} is $tagVersion but the installer source says $declared. Bump <Version> in installer/BirdsHunterInstaller.csproj or fix the tag."
+          }
+          Write-Host "tag and source agree on $declared"
+
+      - name: Detection checks
+        run: dotnet run --project installer/tests -c Release
+
       - name: Publish installer
         run: >
           dotnet publish installer/BirdsHunterInstaller.csproj
           -c Release -r win-x64 --self-contained true
           -p:PublishSingleFile=true -p:PublishTrimmed=true
-          -p:Version=${{ steps.version.outputs.version }}
           -o out
 
       - name: Upload to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ steps.version.outputs.tag }}" out/BirdsHunterInstaller.exe --clobber
+
+      - name: Write release notes with checksums
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          $exe = "out/BirdsHunterInstaller.exe"
+          $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $exeSize = [math]::Round((Get-Item $exe).Length / 1MB, 1)
+
+          $release = gh release view $tag --json assets | ConvertFrom-Json
+          $zipAsset = $release.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
+
+          $previous = git describe --tags --abbrev=0 "$tag^" 2>$null
+          if ($LASTEXITCODE -eq 0 -and $previous) { $range = "$previous..$tag" } else { $range = $tag }
+          $commits = (git log --no-merges --pretty=format:'- %s' $range) -join "`n"
+          if (-not $commits) { $commits = "- No committed changes recorded for this tag." }
+
+          $lines = @(
+            "## What's new",
+            "",
+            $commits,
+            "",
+            "## Downloads",
+            "",
+            "| File | Size | SHA-256 |",
+            "| --- | --- | --- |",
+            "| ``BirdsHunterInstaller.exe`` | $exeSize MB | ``$exeHash`` |"
+          )
+          if ($zipAsset) {
+            $zipDigest = if ($zipAsset.digest) { $zipAsset.digest -replace '^sha256:', '' } else { "see the asset digest" }
+            $zipSize = [math]::Round($zipAsset.size / 1MB, 1)
+            $lines += "| ``$($zipAsset.name)`` | $zipSize MB | ``$zipDigest`` |"
+          }
+          $lines += @(
+            "",
+            "## Verify a manual download",
+            "",
+            '```powershell',
+            "Get-FileHash .\BirdsHunterInstaller.exe -Algorithm SHA256",
+            '```',
+            "",
+            "The hash must match the table above. The installer verifies the SHA-256 GitHub publishes for every",
+            "asset it downloads and keeps a copy of each file it overwrites in ``%LOCALAPPDATA%\BirdsHunterOffline\backups``."
+          )
+
+          $notes = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          $lines | Set-Content -Path $notes -Encoding utf8
+          gh release edit $tag --notes-file $notes --latest
+          Write-Host "notes written for $tag"

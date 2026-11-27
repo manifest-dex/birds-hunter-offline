@@ -11,10 +11,13 @@
     <Version>1.1.0</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- The test harness lives under tests/ and is its own project. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
     <TrimmerRootDescriptor Include="TrimmerRoots.xml" />
+    <InternalsVisibleTo Include="InstallerTests" />
   </ItemGroup>
 
 </Project>

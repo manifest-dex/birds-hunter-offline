@@ -37,6 +37,9 @@ public static class ModInstaller
         Directory.CreateDirectory(temp);
         var zipPath = Path.Combine(temp, $"BirdsHunterOffline-{release.Tag}.zip");
 
+        if (await TryPartialAsync(client, asset, release.Tag, gameDir, state, temp, log, ct) is { } partial)
+            return partial;
+
         log($"Downloading {asset.Name} ({asset.Size / 1024.0 / 1024:0.0} MB)");
         using (var bar = new ProgressBar())
         {
@@ -48,13 +51,98 @@ public static class ModInstaller
         return result;
     }
 
+    /// <summary>
+    /// Downloads only the archive entries whose CRC differs from the installed file, then applies them through the
+    /// normal install path. Returns null to fall back to a full archive download.
+    /// </summary>
+    private static async Task<InstallResult?> TryPartialAsync(
+        ReleaseClient client,
+        ReleaseAsset asset,
+        string tag,
+        string gameDir,
+        AppState state,
+        string temp,
+        Action<string> log,
+        CancellationToken ct)
+    {
+        if (state.Files.Count == 0) return null;
+
+        using var remote = await RemoteZip.TryOpenAsync(client.Http, asset.Url, ct);
+        if (remote == null) return null;
+
+        var gameRoot = Path.GetFullPath(gameDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var all = new List<string>();
+        var plan = new List<RemoteEntry>();
+        var stale = 0;
+        long needed = 0;
+
+        foreach (var entry in remote.Entries)
+        {
+            string relative;
+            try { relative = NormalizeEntry(entry.Name); }
+            catch (InvalidDataException) { return null; }
+
+            var target = Path.GetFullPath(Path.Combine(gameDir, relative));
+            if (!target.StartsWith(gameRoot, StringComparison.OrdinalIgnoreCase)) return null;
+
+            all.Add(relative);
+            if (state.Files.Contains(relative, StringComparer.OrdinalIgnoreCase) && File.Exists(target))
+            {
+                try
+                {
+                    if (Crc32.OfFile(target) == entry.Crc32) continue;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            plan.Add(entry);
+            needed += entry.CompressedSize;
+            if (!state.Files.Contains(relative, StringComparer.OrdinalIgnoreCase)) stale++;
+        }
+
+        if (needed > asset.Size * 0.6) return null;
+
+        log(plan.Count == 0
+            ? "All installed files match the release; nothing to download"
+            : $"Updating {plan.Count} of {all.Count} files ({needed / 1024.0:0} KB instead of {asset.Size / 1024.0 / 1024:0.0} MB)");
+
+        var staging = Path.Combine(temp, $"partial-{tag}.zip");
+        try
+        {
+            await using (var file = File.Create(staging))
+            using (var archive = new ZipArchive(file, ZipArchiveMode.Create))
+            {
+                foreach (var entry in plan)
+                {
+                    var relative = NormalizeEntry(entry.Name);
+                    var target = archive.CreateEntry(relative, CompressionLevel.Fastest);
+                    await using var output = target.Open();
+                    await remote.WriteToAsync(entry, output, ct);
+                }
+            }
+
+            var result = Extract(gameDir, staging, tag, state, log, all);
+            return result;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        {
+            log("Partial update failed (" + ex.Message + "); downloading the full archive");
+            return null;
+        }
+        finally
+        {
+            try { File.Delete(staging); } catch (IOException) { }
+        }
+    }
+
     public static InstallResult InstallFromZip(string zipPath, string gameDir, string tag, AppState state, Action<string> log)
     {
         if (!File.Exists(zipPath)) throw new IOException("Archive not found: " + zipPath);
         return Extract(gameDir, zipPath, tag, state, log);
     }
 
-    private static InstallResult Extract(string gameDir, string zipPath, string tag, AppState state, Action<string> log)
+    private static InstallResult Extract(
+        string gameDir, string zipPath, string tag, AppState state, Action<string> log,
+        IReadOnlyList<string>? completeFileList = null)
     {
         var gameRoot = Path.GetFullPath(gameDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var backupDir = Path.Combine(
@@ -112,9 +200,12 @@ public static class ModInstaller
         }
         if (Ui.Interactive) Console.WriteLine();
 
+        // A partial update only writes changed entries, so the manifest can be wider than this archive.
+        var manifest = completeFileList ?? files;
+
         // Drop files we installed in a previous version that the new release no longer ships.
         var stale = state.Files
-            .Where(f => !files.Contains(f, StringComparer.OrdinalIgnoreCase) && !backedUp.Contains(f, StringComparer.OrdinalIgnoreCase))
+            .Where(f => !manifest.Contains(f, StringComparer.OrdinalIgnoreCase) && !backedUp.Contains(f, StringComparer.OrdinalIgnoreCase))
             .ToList();
         foreach (var relative in stale)
         {
@@ -132,7 +223,7 @@ public static class ModInstaller
         state.InstalledTag = tag;
         state.InstalledAt = DateTime.UtcNow.ToString("u");
         state.BackupDir = backedUp.Count > 0 ? backupDir : state.BackupDir;
-        state.Files = files;
+        state.Files = manifest.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         state.BackedUpFiles = state.BackedUpFiles
             .Concat(backedUp)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -140,7 +231,10 @@ public static class ModInstaller
         state.CreatedDirs = created;
         state.Save();
 
-        return new InstallResult(tag, files.Count, backedUp.Count > 0 ? backupDir : null);
+        var pruned = Backups.Prune(state.BackupDir, keep: Backups.Keep);
+        if (pruned > 0) log($"Removed {pruned} old backup(s)");
+
+        return new InstallResult(tag, state.Files.Count, backedUp.Count > 0 ? backupDir : null);
     }
 
     public static void Uninstall(AppState state, bool deleteSaves, Action<string> log)

@@ -39,33 +39,26 @@ public static class SelfUpdater
         return Version.TryParse(value, out var version) ? version : null;
     }
 
+    /// <summary>True only when the release carries a strictly newer installer version.</summary>
     public static bool IsAvailable(GameRelease release)
     {
-        var asset = release.Installer;
-        if (asset == null) return false;
-
+        if (release.Installer == null) return false;
         var remote = ParseTag(release.Tag);
-        if (remote != null && remote > CurrentVersion) return true;
-
-        // Same tag can still ship a rebuilt installer; compare content hashes when GitHub provides one.
-        var self = ExecutablePath;
-        if (self == null || string.IsNullOrWhiteSpace(asset.Digest)) return false;
-        var expected = asset.Digest.Trim();
-        if (expected.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) expected = expected[7..];
-        if (expected.Length != 64) return false;
-        return !expected.Equals(ReleaseClient.Sha256(self), StringComparison.OrdinalIgnoreCase);
+        return remote != null && remote > CurrentVersion;
     }
 
     public static async Task<bool> ApplyAsync(ReleaseClient client, GameRelease release, Action<string> log, CancellationToken ct = default)
     {
         var asset = release.Installer ?? throw new ReleaseException("This release has no installer asset.");
-        var self = ExecutablePath ?? throw new ReleaseException("Self-update is only available from the published installer executable.");
+        var self = ExecutablePath ?? throw new ReleaseException(
+            "Self-update is only available from the published installer executable.");
 
         var updateDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "BirdsHunterOffline", "update");
         Directory.CreateDirectory(updateDir);
-        var staged = Path.Combine(updateDir, "BirdsHunterInstaller.exe");
+        var staged = Path.Combine(updateDir, "BirdsHunterInstaller.new.exe");
+        TryDelete(staged);
 
         log($"Downloading installer {release.Tag}");
         using (var bar = new ProgressBar())
@@ -73,48 +66,152 @@ public static class SelfUpdater
             await client.DownloadAsync(asset, staged, bar, ct);
         }
 
+        log("Checking the downloaded installer starts");
+        var check = VerifyStaged(staged, ParseTag(release.Tag));
+        if (!check.Ok)
+        {
+            TryDelete(staged);
+            throw new ReleaseException(
+                $"The downloaded installer did not start ({check.Detail}). Your current installer was kept. " +
+                $"Download the new one from {ReleaseClient.ReleasesPage}.");
+        }
+
         var old = self + ".old";
         try
         {
-            if (File.Exists(old)) File.Delete(old);
-            File.Move(self, old);
-            try
-            {
-                File.Copy(staged, self, overwrite: true);
-            }
-            catch
-            {
-                File.Move(old, self);
-                throw;
-            }
+            Swap(self, staged, old);
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new IOException(
-                "Windows would not let the installer replace itself here. " +
-                "Download the new BirdsHunterInstaller.exe from the releases page, or rerun the installer as administrator.");
+                $"Windows would not let the installer replace itself ({ex.Message}). Your current installer still works; " +
+                $"download the new one from {ReleaseClient.ReleasesPage}.", ex);
         }
 
         log("Restarting on the new installer");
-        var start = new ProcessStartInfo(self) { UseShellExecute = true };
-        foreach (var arg in Environment.GetCommandLineArgs().Skip(1))
-            if (!arg.Equals("--no-self-update", StringComparison.OrdinalIgnoreCase))
+        try
+        {
+            var start = new ProcessStartInfo(self) { UseShellExecute = true };
+            foreach (var arg in Environment.GetCommandLineArgs().Skip(1))
+            {
+                if (arg.Equals("--no-self-update", StringComparison.OrdinalIgnoreCase)) continue;
+                if (arg.Equals("--updated", StringComparison.OrdinalIgnoreCase)) continue;
                 start.ArgumentList.Add(arg);
-        start.ArgumentList.Add("--updated");
-        Process.Start(start);
+            }
+            start.ArgumentList.Add("--updated");
+            Process.Start(start);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Restore(self, old);
+            throw new IOException(
+                $"The new installer would not start ({ex.Message}); the previous installer was restored. " +
+                $"Try again, or download from {ReleaseClient.ReleasesPage}.", ex);
+        }
 
-        try { File.Delete(staged); } catch (IOException) { }
+        TryDelete(staged);
         return true;
+    }
+
+    internal static (bool Ok, string Detail) VerifyStaged(string path, Version? expected)
+    {
+        try
+        {
+            var start = new ProcessStartInfo(path, "--version")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            using var process = Process.Start(start);
+            if (process == null) return (false, "could not start");
+
+            var output = process.StandardOutput.ReadToEnd().Trim();
+            var error = process.StandardError.ReadToEnd().Trim();
+            if (!process.WaitForExit(30000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                return (false, "it did not answer within 30 seconds");
+            }
+            if (process.ExitCode != 0)
+                return (false, error.Length > 0 ? error : $"exit code {process.ExitCode}");
+
+            var reported = ParseTag(output);
+            if (output.Length == 0) return (false, "it printed no version");
+            if (expected != null && reported != null && reported != expected)
+                return (false, $"it reports {reported} but the release is {expected}");
+            return (true, output);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    private static void Swap(string self, string staged, string old)
+    {
+        // Antivirus and the shell can hold the file briefly; retry with a growing delay.
+        Retry(() => { if (File.Exists(old)) File.Delete(old); }, attempts: 5);
+        Retry(() => File.Move(self, old), attempts: 5);
+        try
+        {
+            Retry(() => File.Copy(staged, self, overwrite: true), attempts: 5);
+        }
+        catch
+        {
+            try { Retry(() => File.Move(old, self), attempts: 5); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    private static void Restore(string self, string old)
+    {
+        try
+        {
+            if (File.Exists(old)) File.Copy(old, self, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static void Retry(Action action, int attempts)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                action();
+                return;
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < attempts)
+            {
+                Thread.Sleep(200 * attempt);
+            }
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     public static void CleanupPrevious()
     {
         var self = ExecutablePath;
         if (self == null) return;
+
+        // A staged executable left behind by an interrupted update is dead weight.
+        var staged = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "BirdsHunterOffline", "update", "BirdsHunterInstaller.new.exe");
+        TryDelete(staged);
+
         try
         {
-            var old = self + ".old";
-            if (File.Exists(old)) File.Delete(old);
+            Retry(() => TryDelete(self + ".old"), attempts: 3);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

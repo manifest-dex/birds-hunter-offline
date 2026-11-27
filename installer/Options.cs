@@ -13,6 +13,7 @@ public sealed class Options
     public bool NoSelfUpdate { get; private set; }
     public bool Help { get; private set; }
     public bool Version { get; private set; }
+    public bool ListBackups { get; private set; }
 
     public static bool TryParse(string[] args, out Options options, out string? error)
     {
@@ -35,6 +36,9 @@ public sealed class Options
                     break;
                 case "--check":
                     options.Check = true;
+                    break;
+                case "--backups":
+                    options.ListBackups = true;
                     break;
                 case "--install":
                     options.Install = true;

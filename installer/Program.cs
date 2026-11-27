@@ -28,6 +28,8 @@ internal static class Program
             return 0;
         }
 
+        if (options.ListBackups) return RunBackups();
+
         _skipSelfUpdate = options.NoSelfUpdate;
         if (!ResolveGame(options.Path)) return 2;
 
@@ -115,7 +117,8 @@ internal static class Program
     private static int ReportLatest()
     {
         if (_latest == null) { Ui.Error(_latestError ?? "No release information."); return 1; }
-        Ui.Info($"latest mod  {_latest.Tag}  ({_latest.PublishedAt:yyyy-MM-dd})");
+        Ui.Info($"latest mod  {_latest.TagText}  ({_latest.PublishedAt:yyyy-MM-dd})");
+        if (_latest.FromCache) Ui.Dim("GitHub was not reachable; this is the last saved answer.");
         var asset = _latest.ModPackage;
         Ui.Info(asset != null ? $"package      {asset.Name}  {asset.Size / 1024.0 / 1024:0.0} MB" : "package      missing");
         Ui.Info($"installed    {State.InstalledTag ?? "none"}");
@@ -156,6 +159,7 @@ internal static class Program
             var result = await ModInstaller.InstallAsync(client, _latest, _gamePath, State, Ui.Dim);
             Ui.Ok($"{result.Tag} installed ({result.Files} files)");
             if (result.BackupDir != null) Ui.Dim("backup: " + result.BackupDir);
+            ShellIntegration.Register(_gamePath, result.Tag, Ui.Dim);
             return 0;
         }
         catch (Exception ex) when (ex is ReleaseException or IOException or InvalidDataException or UnauthorizedAccessException)
@@ -174,6 +178,7 @@ internal static class Program
         {
             var result = ModInstaller.InstallFromZip(zipPath, _gamePath, "local build", State, Ui.Dim);
             Ui.Ok($"local build installed ({result.Files} files)");
+            ShellIntegration.Register(_gamePath, result.Tag, Ui.Dim);
             return 0;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -196,6 +201,7 @@ internal static class Program
         try
         {
             ModInstaller.Uninstall(State, deleteSaves, Ui.Dim);
+            ShellIntegration.Unregister(Ui.Dim);
             Ui.Ok("mod removed");
             return 0;
         }
@@ -257,7 +263,8 @@ internal static class Program
                 [ConsoleKey.D3] = "change game folder",
                 [ConsoleKey.D4] = "uninstall mod",
                 [ConsoleKey.D5] = "update installer",
-                [ConsoleKey.D6] = "exit",
+                [ConsoleKey.D6] = "list backups",
+                [ConsoleKey.D7] = "exit",
             });
             Ui.Blank();
             Console.Write("  key: ");
@@ -296,6 +303,9 @@ internal static class Program
                     if (await RunSelfUpdate(client, force: true) == UpdateOutcome.Applied) return 0;
                     break;
                 case ConsoleKey.D6:
+                    RunBackups();
+                    break;
+                case ConsoleKey.D7:
                 case ConsoleKey.Escape:
                     return 0;
             }
@@ -330,6 +340,24 @@ internal static class Program
         return await RunSelfUpdate(client, force: false) == UpdateOutcome.Applied;
     }
 
+    private static int RunBackups()
+    {
+        var entries = Backups.List(State.BackupDir);
+        if (entries.Count == 0)
+        {
+            Ui.Dim("no backups kept");
+            return 0;
+        }
+
+        Ui.Info($"backups     {entries.Count} kept (newest {Backups.Keep} are kept)");
+        foreach (var entry in entries)
+        {
+            var line = $"  {entry.Created:yyyy-MM-dd HH:mm}   {entry.Files,4} files   {entry.SizeText,9}";
+            Ui.Info(entry.Current ? line + "   current" : line);
+        }
+        return 0;
+    }
+
     private static void PrintBanner()
     {
         Ui.Blank();
@@ -355,8 +383,10 @@ internal static class Program
         var installed = State.InstalledTag == null
             ? "not installed"
             : $"{State.InstalledTag} installed" + (State.InstalledAt == null ? "" : $" ({State.InstalledAt})");
-        var latest = _latest?.Tag ?? (_latestError != null ? "unavailable" : "unknown");
+        var latest = _latest?.TagText ?? (_latestError != null ? "unavailable" : "unknown");
         Ui.Info($"mod       {installed}    latest {latest}");
+        var backups = Backups.List(State.BackupDir).Count;
+        if (backups > 0) Ui.Dim($"backups   {backups} kept    use [6] to list");
         Ui.Rule();
     }
 
@@ -372,6 +402,7 @@ internal static class Program
         Ui.Info("  --install           install the latest release");
         Ui.Info("  --update            install only if a newer release exists");
         Ui.Info("  --uninstall         remove the mod, keep local saves");
+        Ui.Info("  --backups           list kept backup folders");
         Ui.Info("  --update-installer  self-update from the latest release");
         Ui.Info("  --path <folder>     use this game folder instead of detection");
         Ui.Info("  --from-zip <file>   install from a local archive, no download");

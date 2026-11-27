@@ -5,5 +5,9 @@
     <type fullname="BirdsHunterInstaller.FolderPicker/IFileOpenDialog" preserve="all" />
     <type fullname="BirdsHunterInstaller.FolderPicker/IShellItem" preserve="all" />
     <type fullname="BirdsHunterInstaller.FolderPicker/FileOpenDialog" preserve="all" />
+    <type fullname="BirdsHunterInstaller.ShellIntegration" preserve="all" />
+    <type fullname="BirdsHunterInstaller.ShellIntegration/ShellLink" preserve="all" />
+    <type fullname="BirdsHunterInstaller.ShellIntegration/IShellLinkW" preserve="all" />
+    <type fullname="BirdsHunterInstaller.ShellIntegration/IPersistFile" preserve="all" />
   </assembly>
 </linker>

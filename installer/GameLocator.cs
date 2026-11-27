@@ -40,7 +40,7 @@ public static partial class GameLocator
         }
     }
 
-    private static string Normalize(string value) =>
+    internal static string Normalize(string value) =>
         value.Replace(" ", "").Replace("-", "").Replace("_", "").ToLowerInvariant();
 
     public static Detection? Detect()
@@ -170,6 +170,19 @@ public static partial class GameLocator
         return roots;
     }
 
+    /// <summary>Pulls the library paths out of steamapps\libraryfolders.vdf (quoted and escaped).</summary>
+    internal static List<string> ParseLibraryFolders(string vdf)
+    {
+        var result = new List<string>();
+        foreach (Match match in VdfPath().Matches(vdf))
+        {
+            var path = match.Groups[1].Value.Replace("\\\\", "\\");
+            if (path.Length > 0 && !result.Contains(path, StringComparer.OrdinalIgnoreCase))
+                result.Add(path);
+        }
+        return result;
+    }
+
     private static IEnumerable<string> SteamLibraries(string steamRoot)
     {
         var libraries = new List<string> { steamRoot };
@@ -178,12 +191,9 @@ public static partial class GameLocator
         {
             try
             {
-                foreach (Match match in VdfPath().Matches(File.ReadAllText(vdf)))
-                {
-                    var path = match.Groups[1].Value.Replace("\\\\", "\\");
+                foreach (var path in ParseLibraryFolders(File.ReadAllText(vdf)))
                     if (Directory.Exists(path) && !libraries.Contains(path, StringComparer.OrdinalIgnoreCase))
                         libraries.Add(path);
-                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -209,7 +219,7 @@ public static partial class GameLocator
         }
     }
 
-    private static bool MatchesKeyword(string? value)
+    internal static bool MatchesKeyword(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return false;
         var normalized = value.Trim();
@@ -223,7 +233,7 @@ public static partial class GameLocator
         return Directory.Exists(path) ? path : null;
     }
 
-    private static string? TryExecutableDirectory(string? raw, bool keepExe = false)
+    internal static string? TryExecutableDirectory(string? raw, bool keepExe = false)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         var value = raw.Trim();
