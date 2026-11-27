@@ -1,0 +1,9 @@
+<linker>
+  <!-- COM vtable order depends on every declared member, so the trimmer must keep them. -->
+  <assembly fullname="BirdsHunterInstaller">
+    <type fullname="BirdsHunterInstaller.FolderPicker" preserve="all" />
+    <type fullname="BirdsHunterInstaller.FolderPicker/IFileOpenDialog" preserve="all" />
+    <type fullname="BirdsHunterInstaller.FolderPicker/IShellItem" preserve="all" />
+    <type fullname="BirdsHunterInstaller.FolderPicker/FileOpenDialog" preserve="all" />
+  </assembly>
+</linker>
