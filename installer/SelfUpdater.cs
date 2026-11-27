@@ -76,13 +76,20 @@ public static class SelfUpdater
                 $"Download the new one from {ReleaseClient.ReleasesPage}.");
         }
 
-        var old = self + ".old";
+        // Windows allows the running image to be renamed away, so the staged file can take its
+        // place directly. Keep a rollback copy in the update folder instead of a .old file
+        // next to the installer, which users read as a stray backup.
+        var rollback = Path.Combine(updateDir, "BirdsHunterInstaller.rollback.exe");
+        TryDelete(rollback);
+        log("Replacing this installer");
         try
         {
-            Swap(self, staged, old);
+            Retry(() => File.Copy(self, rollback, overwrite: true), attempts: 5);
+            Retry(() => File.Move(staged, self, overwrite: true), attempts: 5);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            TryDelete(rollback);
             throw new IOException(
                 $"Windows would not let the installer replace itself ({ex.Message}). Your current installer still works; " +
                 $"download the new one from {ReleaseClient.ReleasesPage}.", ex);
@@ -103,13 +110,14 @@ public static class SelfUpdater
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            Restore(self, old);
+            Restore(self, rollback);
             throw new IOException(
                 $"The new installer would not start ({ex.Message}); the previous installer was restored. " +
                 $"Try again, or download from {ReleaseClient.ReleasesPage}.", ex);
         }
 
         TryDelete(staged);
+        TryDelete(rollback);
         return true;
     }
 
@@ -149,27 +157,12 @@ public static class SelfUpdater
         }
     }
 
-    private static void Swap(string self, string staged, string old)
-    {
-        // Antivirus and the shell can hold the file briefly; retry with a growing delay.
-        Retry(() => { if (File.Exists(old)) File.Delete(old); }, attempts: 5);
-        Retry(() => File.Move(self, old), attempts: 5);
-        try
-        {
-            Retry(() => File.Copy(staged, self, overwrite: true), attempts: 5);
-        }
-        catch
-        {
-            try { Retry(() => File.Move(old, self), attempts: 5); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            throw;
-        }
-    }
-
-    private static void Restore(string self, string old)
+    private static void Restore(string self, string rollback)
     {
         try
         {
-            if (File.Exists(old)) File.Copy(old, self, overwrite: true);
+            if (File.Exists(rollback))
+                Retry(() => File.Move(rollback, self, overwrite: true), attempts: 5);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -203,12 +196,14 @@ public static class SelfUpdater
         var self = ExecutablePath;
         if (self == null) return;
 
-        // A staged executable left behind by an interrupted update is dead weight.
-        var staged = Path.Combine(
+        // Leftovers from an interrupted or older update are dead weight.
+        var updateDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "BirdsHunterOffline", "update", "BirdsHunterInstaller.new.exe");
-        TryDelete(staged);
+            "BirdsHunterOffline", "update");
+        TryDelete(Path.Combine(updateDir, "BirdsHunterInstaller.new.exe"));
+        TryDelete(Path.Combine(updateDir, "BirdsHunterInstaller.rollback.exe"));
 
+        // Earlier versions kept the previous binary beside the installer; drop it.
         try
         {
             Retry(() => TryDelete(self + ".old"), attempts: 3);
