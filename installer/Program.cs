@@ -42,7 +42,11 @@ internal static class Program
         if (options.Check || options.Install || options.Update || options.UpdateInstaller)
             await LoadLatest(client);
 
-        if (options.UpdateInstaller) return await RunSelfUpdate(client, force: true);
+        if (options.UpdateInstaller)
+        {
+            var outcome = await RunSelfUpdate(client, force: true);
+            return outcome == UpdateOutcome.Failed ? 1 : 0;
+        }
         if (options.Install || options.Update) return await RunInstall(client, onlyIfOutdated: options.Update);
         if (options.Uninstall) return RunUninstall(confirmed: true);
         if (options.Check) return ReportLatest();
@@ -202,34 +206,36 @@ internal static class Program
         }
     }
 
-    private static async Task<int> RunSelfUpdate(ReleaseClient client, bool force)
+    private enum UpdateOutcome { Applied, UpToDate, Cancelled, Failed }
+
+    private static async Task<UpdateOutcome> RunSelfUpdate(ReleaseClient client, bool force)
     {
-        if (_latest == null) { Ui.Error(_latestError ?? "No release information."); return 1; }
+        if (_latest == null) { Ui.Error(_latestError ?? "No release information."); return UpdateOutcome.Failed; }
         if (!SelfUpdater.IsAvailable(_latest))
         {
             Ui.Ok($"installer {SelfUpdater.CurrentVersionText} is up to date");
-            return 0;
+            return UpdateOutcome.UpToDate;
         }
         if (SelfUpdater.ExecutablePath == null)
         {
             Ui.Warn("Self-update only works from the published BirdsHunterInstaller.exe.");
-            return 1;
+            return UpdateOutcome.Failed;
         }
         if (force && Ui.Interactive && !Ui.Confirm($"Update the installer to {_latest.Tag} and restart?"))
         {
             Ui.Dim("cancelled");
-            return 0;
+            return UpdateOutcome.Cancelled;
         }
 
         try
         {
-            if (!await SelfUpdater.ApplyAsync(client, _latest, Ui.Dim)) return 1;
-            return 0;
+            if (!await SelfUpdater.ApplyAsync(client, _latest, Ui.Dim)) return UpdateOutcome.Failed;
+            return UpdateOutcome.Applied;
         }
         catch (Exception ex) when (ex is ReleaseException or IOException or UnauthorizedAccessException)
         {
             Ui.Error(ex.Message);
-            return 1;
+            return UpdateOutcome.Failed;
         }
     }
 
@@ -239,7 +245,7 @@ internal static class Program
 
         PrintBanner();
         PrintStatus();
-        await OfferSelfUpdate(client);
+        if (await OfferSelfUpdate(client)) return 0;
 
         while (true)
         {
@@ -262,6 +268,8 @@ internal static class Program
             switch (choice)
             {
                 case ConsoleKey.D1:
+                    if (_gamePath == null) ChangeFolder();
+                    if (_gamePath == null) break;
                     await RunInstall(client, onlyIfOutdated: false);
                     PrintStatus();
                     break;
@@ -280,7 +288,12 @@ internal static class Program
                     break;
                 case ConsoleKey.D5:
                     await LoadLatest(client);
-                    if (await RunSelfUpdate(client, force: true) == 0) return 0;
+                    if (_latest == null || !SelfUpdater.IsAvailable(_latest))
+                    {
+                        Ui.Ok($"installer {SelfUpdater.CurrentVersionText} is up to date");
+                        break;
+                    }
+                    if (await RunSelfUpdate(client, force: true) == UpdateOutcome.Applied) return 0;
                     break;
                 case ConsoleKey.D6:
                 case ConsoleKey.Escape:
@@ -291,7 +304,12 @@ internal static class Program
 
     private static void ChangeFolder()
     {
-        var input = Ui.Prompt("game folder", _gamePath ?? GameLocator.DefaultGamePath);
+        var input = FolderPicker.Pick("Select the Birds Hunter game folder", _gamePath ?? GameLocator.DefaultGamePath, out var pickerError);
+        if (input == null && pickerError != null)
+        {
+            Ui.Warn("Folder dialog unavailable: " + pickerError);
+            input = Ui.Prompt("game folder", _gamePath ?? GameLocator.DefaultGamePath);
+        }
         if (string.IsNullOrWhiteSpace(input)) return;
         if (!GameLocator.IsGameDir(input))
         {
@@ -304,14 +322,12 @@ internal static class Program
         Ui.Ok("game folder saved");
     }
 
-    private static async Task OfferSelfUpdate(ReleaseClient client)
+    private static async Task<bool> OfferSelfUpdate(ReleaseClient client)
     {
-        if (_skipSelfUpdate || _latest == null || !SelfUpdater.IsAvailable(_latest)) return;
+        if (_skipSelfUpdate || _latest == null || !SelfUpdater.IsAvailable(_latest)) return false;
         Ui.Warn($"installer update available ({_latest.Tag})");
-        if (Ui.Confirm("Update the installer now?", defaultYes: false))
-        {
-            await RunSelfUpdate(client, force: false);
-        }
+        if (!Ui.Confirm("Update the installer now?", defaultYes: false)) return false;
+        return await RunSelfUpdate(client, force: false) == UpdateOutcome.Applied;
     }
 
     private static void PrintBanner()
