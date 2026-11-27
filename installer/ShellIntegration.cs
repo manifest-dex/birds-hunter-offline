@@ -6,10 +6,13 @@ namespace BirdsHunterInstaller;
 /// <summary>Add/Remove Programs entry and Start menu shortcut for the installer.</summary>
 public static class ShellIntegration
 {
-    private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\BirdsHunterOffline";
+    private const string DefaultUninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\BirdsHunterOffline";
+    internal static string UninstallKey { get; set; } = DefaultUninstallKey;
     private const string DisplayName = "Birds Hunter Offline Mod";
 
-    public static string ShortcutPath => Path.Combine(
+    internal static string? ShortcutPathOverride { get; set; }
+
+    public static string ShortcutPath => ShortcutPathOverride ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Microsoft", "Windows", "Start Menu", "Programs", "Birds Hunter Offline Installer.lnk");
 
@@ -18,9 +21,11 @@ public static class ShellIntegration
         "Microsoft", "Windows", "Start Menu", "Programs");
 
     /// <summary>Records the mod in Settings > Apps so it can be removed without hunting for the exe.</summary>
-    public static void Register(string gameDir, string tag, Action<string> log)
+    public static void Register(string gameDir, string tag, Action<string> log) =>
+        RegisterEntry(SelfUpdater.ExecutablePath, gameDir, tag, log);
+
+    internal static void RegisterEntry(string? self, string gameDir, string tag, Action<string> log)
     {
-        var self = SelfUpdater.ExecutablePath;
         if (self == null)
         {
             log("Skipped Add/Remove Programs entry (running from a development build).");

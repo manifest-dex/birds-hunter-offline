@@ -12,6 +12,7 @@ public sealed record GameRelease(string Tag, string Name, string Notes, DateTime
 {
     /// <summary>True when GitHub could not be reached and the answer came from the local cache.</summary>
     public bool FromCache { get; init; }
+    public string? CacheNote { get; init; }
 
     public string TagText => FromCache ? Tag + " (cached)" : Tag;
 
@@ -120,7 +121,7 @@ public sealed class ReleaseClient : IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            if (cache != null) return Cached(cache, "GitHub is unreachable");
+            if (cache != null) return Cached(cache, "GitHub is unreachable; showing the last saved answer.");
             throw new ReleaseException($"Could not reach GitHub releases: {Detail(ex)}");
         }
 
@@ -129,12 +130,12 @@ public sealed class ReleaseClient : IDisposable
             var body = await response.Content.ReadAsStringAsync(ct);
 
             if (response.StatusCode == HttpStatusCode.NotModified && cache != null)
-                return Cached(cache, null);
+                return Cached(cache, "GitHub confirmed the saved answer is still current.");
 
             if (!response.IsSuccessStatusCode)
             {
                 if (cache != null && IsRateLimited(response))
-                    return Cached(cache, "GitHub API rate limit reached");
+                    return Cached(cache, "GitHub API rate limit reached; showing the last saved answer.");
                 throw new ReleaseException(DescribeFailure(response, body));
             }
 
@@ -151,7 +152,7 @@ public sealed class ReleaseClient : IDisposable
     {
         try
         {
-            return ParseLatest(cache.Body) with { FromCache = true };
+            return ParseLatest(cache.Body) with { FromCache = true, CacheNote = reason };
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NullReferenceException)
         {

@@ -192,6 +192,20 @@ _ = Task.Run(async () =>
     }
 }
 
+// Version handling: a tag, not a digest, decides whether an update is offered.
+CheckEqual("tag v1.1.0 parses", SelfUpdater.ParseTag("v1.1.0"), new Version(1, 1, 0));
+CheckEqual("prerelease tag parses its base version", SelfUpdater.ParseTag("v2.0.0-rc1"), new Version(2, 0, 0));
+Check("unparseable tag yields null", SelfUpdater.ParseTag("nightly") == null);
+var sameVersion = new GameRelease("v" + SelfUpdater.CurrentVersionText, "", "", DateTimeOffset.UtcNow,
+    new[] { new ReleaseAsset("BirdsHunterInstaller.exe", "https://example.invalid/i.exe", 1, "sha256:abc") });
+Check("same version with a different digest is not an update", !SelfUpdater.IsAvailable(sameVersion));
+var newer = sameVersion with { Tag = "v99.0.0" };
+Check("a newer tag is an update", SelfUpdater.IsAvailable(newer));
+Check("a release without an installer is not an update",
+    !SelfUpdater.IsAvailable(sameVersion with { Tag = "v99.0.0", Assets = Array.Empty<ReleaseAsset>() }));
+var missingProbe = SelfUpdater.VerifyStaged(Path.Combine(Path.GetTempPath(), "bho-missing-" + Guid.NewGuid().ToString("N")[..8] + ".exe"), null);
+Check("a missing staged installer fails verification", !missingProbe.Ok);
+
 // Start menu shortcut: exercises the same IShellLink interop used after an install.
 if (Environment.ProcessPath is { } selfPath)
 {
@@ -199,6 +213,48 @@ if (Environment.ProcessPath is { } selfPath)
     var made = ShellIntegration.CreateShortcut(selfPath, linkPath);
     Check("start menu shortcut is created", made && File.Exists(linkPath) && new FileInfo(linkPath).Length > 0);
     try { File.Delete(linkPath); } catch (IOException) { }
+}
+
+// Add/Remove Programs entry, written to a scratch key so the real one is untouched.
+if (Environment.ProcessPath is { } exePath)
+{
+    var root = @"Software\BirdsHunterOfflineTests";
+    var scratchLink = Path.Combine(Path.GetTempPath(), "bho-arp-" + Guid.NewGuid().ToString("N")[..8] + ".lnk");
+    var scratchGame = Path.Combine(Path.GetTempPath(), "bho-arp-game-" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(Path.Combine(scratchGame, "BepInEx", "plugins"));
+    File.WriteAllBytes(Path.Combine(scratchGame, "BepInEx", "plugins", "BirdsHunterOffline.dll"), new byte[2048]);
+
+    var savedKey = ShellIntegration.UninstallKey;
+    var savedShortcut = ShellIntegration.ShortcutPathOverride;
+    try
+    {
+        ShellIntegration.UninstallKey = root + @"\Entry";
+        ShellIntegration.ShortcutPathOverride = scratchLink;
+        ShellIntegration.RegisterEntry(exePath, scratchGame, "v9.9.9", _ => { });
+
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(ShellIntegration.UninstallKey);
+        Check("Add/Remove Programs entry is written", key != null);
+        if (key != null)
+        {
+            CheckEqual("uninstall string points at this exe", (string?)key.GetValue("UninstallString"), $"\"{exePath}\" --uninstall");
+            CheckEqual("display version drops the v prefix", (string?)key.GetValue("DisplayVersion"), "9.9.9");
+            CheckEqual("install location is the game folder", (string?)key.GetValue("InstallLocation"), scratchGame);
+            Check("estimated size is recorded", key.GetValue("EstimatedSize") is 2);
+        }
+        Check("registering also creates the shortcut", File.Exists(scratchLink));
+
+        ShellIntegration.Unregister(_ => { });
+        using var gone = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(ShellIntegration.UninstallKey);
+        Check("unregister removes the entry", gone == null);
+    }
+    finally
+    {
+        ShellIntegration.UninstallKey = savedKey;
+        ShellIntegration.ShortcutPathOverride = savedShortcut;
+        try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(root, throwOnMissingSubKey: false); } catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException) { }
+        if (File.Exists(scratchLink)) File.Delete(scratchLink);
+        try { Directory.Delete(scratchGame, recursive: true); } catch (IOException) { }
+    }
 }
 
 if (failures.Count == 0)

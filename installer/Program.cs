@@ -118,7 +118,7 @@ internal static class Program
     {
         if (_latest == null) { Ui.Error(_latestError ?? "No release information."); return 1; }
         Ui.Info($"latest mod  {_latest.TagText}  ({_latest.PublishedAt:yyyy-MM-dd})");
-        if (_latest.FromCache) Ui.Dim("GitHub was not reachable; this is the last saved answer.");
+        if (_latest.CacheNote is { } note) Ui.Dim(note);
         var asset = _latest.ModPackage;
         Ui.Info(asset != null ? $"package      {asset.Name}  {asset.Size / 1024.0 / 1024:0.0} MB" : "package      missing");
         Ui.Info($"installed    {State.InstalledTag ?? "none"}");
