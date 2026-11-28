@@ -19,10 +19,10 @@ line uses, without a console:
 
 ## Installation
 
-Each release is one version of the mod and the installer together: every release carries
-`BirdsHunterOffline-Installer-<version>-win64.zip` (the desktop app), `BirdsHunterInstaller.exe` (the same
-engine, for scripts and self-updates) and `BirdsHunterOffline.zip` (the mod). There are no separate installer
-or mod releases.
+Each release is one version of the mod and the installer together: it carries
+`BirdsHunterOffline-Installer-<version>-win64.zip` (the desktop app) and `BirdsHunterInstaller.exe` (the same
+engine, for scripts and self-updates), plus `BirdsHunterOffline.zip` (the mod) when the archive was built from a
+game install. There are no separate installer or mod releases.
 
 ### Option 1: Desktop app (recommended)
 1. Download `BirdsHunterOffline-Installer-<version>-win64.zip` from the [latest release](https://github.com/manifest-dex/birds-hunter-offline/releases/latest).
