@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Birds Hunter Offline Installer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: #1e1e1e;
+      color: #e0e0e0;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    .container { max-width: 480px; margin: 0 auto; }
+    h1 { font-size: 1.1rem; font-weight: 600; color: #4fc3f7; margin-bottom: 12px; }
+    .status {
+      background: #2d2d2d;
+      border: 1px solid #3d3d3d;
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 16px;
+      font-family: monospace;
+      font-size: 0.8rem;
+      line-height: 1.6;
+      white-space: pre-wrap;
+    }
+    .status .label { color: #888; }
+    .status .value { color: #fff; }
+    .status .ok { color: #66bb6a; }
+    .status .warn { color: #ffb74d; }
+    .status .err { color: #ef5350; }
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    button {
+      background: #2d2d2d;
+      border: 1px solid #3d3d3d;
+      color: #e0e0e0;
+      padding: 10px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    button:hover:not(:disabled) { background: #3d3d3d; border-color: #4fc3f7; }
+    button:active:not(:disabled) { background: #4fc3f7; color: #1e1e1e; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.primary { background: #1565c0; border-color: #1976d2; }
+    button.primary:hover:not(:disabled) { background: #1976d2; }
+    button.danger { background: #c62828; border-color: #d32f2f; }
+    button.danger:hover:not(:disabled) { background: #d32f2f; }
+    .log-area {
+      background: #121212;
+      border: 1px solid #333;
+      border-radius: 6px;
+      padding: 10px;
+      margin-top: 16px;
+      font-family: monospace;
+      font-size: 0.75rem;
+      max-height: 160px;
+      overflow-y: auto;
+      line-height: 1.5;
+    }
+    .log-line { margin: 2px 0; }
+    .log-line.ok { color: #66bb6a; }
+    .log-line.warn { color: #ffb74d; }
+    .log-line.err { color: #ef5350; }
+    .log-line.dim { color: #888; }
+    .spinner {
+      display: inline-block;
+      width: 12px; height: 12px;
+      border: 2px solid #3d3d3d;
+      border-top-color: #4fc3f7;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .hidden { display: none !important; }
+    .notice {
+      background: #2d2d2d;
+      border: 1px solid #4a4a2a;
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 16px;
+      color: #ffb74d;
+      font-size: 0.8rem;
+      line-height: 1.6;
+    }
+    .notice a { color: #4fc3f7; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Birds Hunter Offline Installer</h1>
+
+    <div class="notice hidden" id="webviewNotice">
+      <strong>WebView2 Runtime required</strong><br><br>
+      This installer needs the Microsoft WebView2 Runtime.<br>
+      Windows 10 1809 and later include it automatically.<br><br>
+      <a href="https://aka.ms/getwebview2runtime" target="_blank" rel="noopener">https://aka.ms/getwebview2runtime</a>
+    </div>
+
+    <div class="status" id="status"><span class="label">Initializing…</span></div>
+
+    <div class="btn-grid">
+      <button id="btnInstall" class="primary" disabled><span class="spinner hidden"></span> Install / Update</button>
+      <button id="btnCheck" disabled><span class="spinner hidden"></span> Check Updates</button>
+      <button id="btnFolder" disabled><span class="spinner hidden"></span> Change Folder</button>
+      <button id="btnUninstall" class="danger" disabled><span class="spinner hidden"></span> Uninstall</button>
+      <button id="btnVerify" disabled><span class="spinner hidden"></span> Verify</button>
+      <button id="btnBackups" disabled><span class="spinner hidden"></span> Backups</button>
+    </div>
+
+    <div class="log-area" id="logArea"></div>
+  </div>
+
+  <script>
+    const invoke = window.__TAURI__.core.invoke;
+
+    const $ = (id) => document.getElementById(id);
+    const log = (msg, cls = '') => {
+      const div = document.createElement('div');
+      div.className = `log-line ${cls}`;
+      div.textContent = msg;
+      const area = $('logArea');
+      area.appendChild(div);
+      area.scrollTop = area.scrollHeight;
+    };
+    const buttons = ['btnInstall', 'btnCheck', 'btnFolder', 'btnUninstall', 'btnVerify', 'btnBackups'];
+    const enableButtons = (on) => buttons.forEach((id) => { $(id).disabled = !on; });
+    const setBusy = (btn, busy) => {
+      btn.disabled = busy;
+      btn.querySelector('.spinner')?.classList.toggle('hidden', !busy);
+    };
+
+    function renderStatus(text) {
+      $('status').innerHTML = text
+        .split('\n')
+        .filter((line) => line.trim())
+        .map((line) => {
+          const idx = line.indexOf(':');
+          if (idx < 0) return `<div><span class="label">${line}</span></div>`;
+          const label = line.slice(0, idx).trim();
+          const value = line.slice(idx + 1).trim();
+          let cls = '';
+          if (/up to date|ok|installed/i.test(value)) cls = 'ok';
+          else if (/none|unknown|available/i.test(value)) cls = 'warn';
+          else if (/error|not found|failed/i.test(value)) cls = 'err';
+          return `<div><span class="label">${label}:</span> <span class="value ${cls}">${value}</span></div>`;
+        })
+        .join('');
+    }
+
+    async function run(args) {
+      return invoke('run_installer', { args });
+    }
+
+    async function init() {
+      try {
+        if (!(await invoke('check_webview2'))) {
+          $('webviewNotice').classList.remove('hidden');
+        }
+        renderStatus(await run(['--check']));
+        enableButtons(true);
+      } catch (err) {
+        $('status').innerHTML = `<span class="err">${err}</span>`;
+        log(String(err), 'err');
+      }
+    }
+
+    async function runCmd(btn, args) {
+      setBusy(btn, true);
+      log(`> ${args.join(' ')}`, 'dim');
+      try {
+        const out = await run(args);
+        log(out || '(no output)', 'ok');
+        if (['--check', '--install', '--update', '--verify'].includes(args[0])) {
+          renderStatus(await run(['--check']));
+        }
+      } catch (err) {
+        log(String(err), 'err');
+      }
+      setBusy(btn, false);
+    }
+
+    $('btnInstall').onclick = () => runCmd($('btnInstall'), ['--install']);
+    $('btnCheck').onclick = () => runCmd($('btnCheck'), ['--check']);
+    $('btnVerify').onclick = () => runCmd($('btnVerify'), ['--verify']);
+    $('btnBackups').onclick = () => runCmd($('btnBackups'), ['--backups']);
+    $('btnUninstall').onclick = () => {
+      if (confirm('Remove the mod and restore your saves?')) runCmd($('btnUninstall'), ['--uninstall']);
+    };
+
+    $('btnFolder').onclick = async () => {
+      const btn = $('btnFolder');
+      setBusy(btn, true);
+      try {
+        const folder = await invoke('pick_folder');
+        if (folder) {
+          log(`Selected: ${folder}`, 'ok');
+          renderStatus(await run(['--path', folder, '--check']));
+        }
+      } catch (err) {
+        log(String(err), 'err');
+      }
+      setBusy(btn, false);
+    };
+
+    init();
+  </script>
+</body>
+</html>

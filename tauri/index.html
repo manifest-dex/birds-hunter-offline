@@ -116,8 +116,8 @@
     <div class="log-area" id="logArea"></div>
   </div>
 
-  <script type="module">
-    import { invoke } from '@tauri-apps/api/core';
+  <script>
+    const invoke = window.__TAURI__.core.invoke;
 
     const $ = (id) => document.getElementById(id);
     const log = (msg, cls = '') => {
