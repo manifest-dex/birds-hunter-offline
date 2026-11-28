@@ -7,6 +7,16 @@ A lightweight BepInEx 6 (IL2CPP) mod for **Birds Hunter** that removes mandatory
 - **Local Save System**: Saves player money, XP, shotgun unlocks, stage progression, shell inventory, and hunting stats locally to `BepInEx/config/BirdsHunterOffline/offline_save.json`.
 - **Game Update Resilient**: Uses name-based Harmony patches and dynamically registers weapon/stage catalogs from runtime `ScriptableObject` definitions rather than hardcoded offsets.
 
+## Desktop app
+
+The installer ships as a native Windows window (Tauri 2 + Rust) that drives the same .NET engine the command
+line uses, without a console:
+
+- Detects the game folder from the registry and Steam libraries, or lets you pick one
+- Install / Update, Check Updates, Uninstall, Verify, Repair, Rollback and Backups
+- Colour-coded log of what the engine is doing, plus a WebView2 check on first run
+- No runtime to install beyond WebView2; the engine is a self-contained single file
+
 ## Installation
 
 Each release is one version of the mod and the installer together: every release carries
