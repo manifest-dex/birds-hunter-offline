@@ -122,11 +122,17 @@ jobs:
 
           $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
-          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+          # SilentlyContinue: without it a missing SDK throws here instead of reaching the message below.
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
             Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $signtool) { throw "signtool.exe was not found in the Windows SDK" }
 
-          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:SIGN_PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 out/BirdsHunterInstaller.exe
+          # An argument list keeps a password with spaces or quotes intact, and lets a passwordless
+          # certificate work: signtool only rejects /p when it is given without a value.
+          $sign = @('sign', '/fd', 'SHA256', '/f', $pfx, '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256')
+          if ($env:SIGN_PFX_PASSWORD) { $sign += @('/p', $env:SIGN_PFX_PASSWORD) }
+          $sign += 'out/BirdsHunterInstaller.exe'
+          & $signtool.FullName @sign
           if ($LASTEXITCODE -ne 0) { throw "signing the installer failed" }
           & $signtool.FullName verify /pa /v out/BirdsHunterInstaller.exe
           if ($LASTEXITCODE -ne 0) { throw "the signed installer did not verify" }
@@ -223,8 +229,8 @@ jobs:
             "## Verify a manual download",
             "",
             '```powershell',
-            "Get-FileHash .\\BirdsHunterInstaller.exe -Algorithm SHA256",
-            "Get-FileHash .\\BirdsHunterOffline.zip -Algorithm SHA256",
+            "Get-FileHash .\BirdsHunterInstaller.exe -Algorithm SHA256",
+            "Get-FileHash .\BirdsHunterOffline.zip -Algorithm SHA256",
             '```',
             "",
             "The hashes must match the table above. The installer verifies the SHA-256 GitHub publishes for every",
@@ -253,8 +259,15 @@ jobs:
           $tag = "${{ steps.version.outputs.tag }}"
           # Keep the release titled after its tag: one release per version, no separate "- Installer" releases.
           $arguments = @('release', 'edit', $tag, '--title', $tag, '--notes-file', "${{ steps.notes.outputs.path }}")
-          # Holding a release is deliberate: mark_latest=false leaves Latest where it was.
-          if ($env:MARK_LATEST -ne 'false') { $arguments += '--latest' }
+          # Holding a release is deliberate: mark_latest=false leaves Latest where it was. GitHub also
+          # refuses to make a prerelease Latest, so asking would fail the release after the upload.
+          $isPrerelease = (gh release view $tag --json isPrerelease | ConvertFrom-Json).isPrerelease
+          if ($isPrerelease) {
+            Write-Host "$tag is a prerelease; Latest stays where it was"
+          } elseif ($env:MARK_LATEST -ne 'false') {
+            $arguments += '--latest'
+            Write-Host "Latest moves to $tag"
+          }
           gh @arguments
           if ($LASTEXITCODE -ne 0) { throw "editing the release failed" }
-          Write-Host "notes written for $tag (latest=$env:MARK_LATEST)"
+          Write-Host "notes written for $tag"
