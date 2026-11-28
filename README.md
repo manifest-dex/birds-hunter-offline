@@ -36,9 +36,9 @@ No .NET runtime is needed: the engine is a self-contained single file.
 ### Option 1b: Command line
 The engine in the zip, or the standalone `BirdsHunterInstaller.exe` asset, takes flags instead of the window:
 
-`--detect`, `--check`, `--install [tag]`, `--update`, `--uninstall`, `--verify`, `--repair`,
-`--rollback`, `--restore-saves`, `--backups`, `--update-installer`, `--channel <stable|beta>`, `--repo <owner/name>`,
-`--path <folder>`, `--from-zip <file>`. Run with `--help` for the list. `BIRDSHUNTER_REPO=owner/name`
+`detect`, `check`, `install [tag]`, `update`, `uninstall`, `verify`, `repair`,
+`rollback`, `restore-saves`, `backups`, `update-installer`, `channel <stable|beta>`, `repo <owner/name>`,
+`path <folder>`, `from-zip <file>`. Run with `--help` for the list. `BIRDSHUNTER_REPO=owner/name`
 points every lookup somewhere other than this repository, for forks and for testing.
 
 The installer registers itself in **Settings > Apps** (with an uninstall entry and a Start menu shortcut), keeps the three newest backup folders in `%LOCALAPPDATA%\BirdsHunterOffline\backups`, downloads only the archive entries that changed since the installed version, and verifies a new installer by running its `--version` before replacing itself.
@@ -67,19 +67,18 @@ The installer checks the same digests itself for every asset it downloads.
 
 | Command | What it does |
 | --- | --- |
-| `--verify` | Compares every file the installed release ships — including its `release-manifest.json` — with what is on disk, and flags installed files the release no longer ships. Uses range requests, not a download. |
-| `--repair` | Reinstalls the version that is currently installed. |
-| `--rollback` | Reinstalls the version installed before this one. |
-| `--install v1.1.1` | Installs one specific release instead of the latest. |
-| `--restore-saves` | Copies saved progress back from the newest kept backup. |
+| `verify` | Compares every file the installed release ships — including its `release-manifest.json` — with what is on disk, and flags installed files the release no longer ships. Uses range requests, not a download. |
+| `repair` | Reinstalls the version that is currently installed. |
+| `rollback` | Reinstalls the version installed before this one. |
+| `install v1.1.1` | Installs one specific release instead of the latest. |
+| `restore-saves` | Copies saved progress back from the newest kept backup. |
 
 Saved progress (`BepInEx/config/BirdsHunterOffline`) is copied into the backup folder before anything is
 written, so an upgrade or uninstall cannot silently lose it. Backups are kept three deep and shown by `--backups`.
 
 ### Beta builds
 
-`--channel beta` (or `--channel beta --update`) includes prereleases, so a build can be tried before it becomes
-latest for everyone. The choice is remembered. Stable is the default.
+`beta` (or `beta --update`) includes prereleases, so a build can be tried before it becomes latest for everyone. The choice is remembered. Stable is the default.
 
 ### Release provenance
 
@@ -89,30 +88,36 @@ do not match their hashes, and the release workflow refuses to publish a release
 its tag. That closes the gap where a hand-built archive could ship under a new version.
 
 The manifest is unpacked with the rest of the archive, so an install next to the game records its own
-provenance, and `--verify` checks that file like any other (a deleted or edited manifest is reported).
+provenance, and `verify` checks that file like any other (a deleted or edited manifest is reported).
 
 ## Building from Source
 
 ### Prerequisites
 - [.NET 6.0 SDK](https://dotnet.microsoft.com/download/dotnet/6.0)
 - Birds Hunter installed with BepInEx 6 IL2CPP (to provide interop assemblies)
+- [PowerShell 7+](https://github.com/PowerShell/PowerShell) (for `scripts/build-mod.ps1`)
 
-### Build
-Specify your game path via MSBuild property or environment variable:
-
-```powershell
-dotnet build -c Release -p:GamePath="<path-to-game>"
-```
-
-*(By default, `GamePath` falls back to `..\..` relative to the project).* The build output automatically
-produces `BirdsHunterOffline.zip`, packaged with its `release-manifest.json` and ready to install. Packaging
-stops with an error if that manifest is not written.
-
-The manifest step itself needs no game install, so it can be checked on its own:
+### Build the mod archive (requires game install)
+If you have a Birds Hunter game install with BepInEx 6 IL2CPP, run:
 
 ```powershell
-dotnet msbuild BirdsHunterOffline.csproj -t:TestReleaseManifest
+.\scripts\build-mod.ps1 -GamePath "C:\Games\Birds Hunter"
 ```
+
+This produces `BirdsHunterOffline.zip` with its `release-manifest.json`. Upload the zip and its `.sha256` sidecar to the release.
+
+### Build the engine (Tauri + .NET)
+
+```powershell
+dotnet publish installer/BirdsHunterInstaller.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -o out
+mkdir tauri\src-tauri\installer
+copy out\BirdsHunterInstaller.exe tauri\src-tauri\installer\
+cd tauri
+npm ci
+npm run build
+```
+
+That writes `tauri/src-tauri/target/release/birds-hunter-installer.exe`. Ship it beside the `installer` folder it reads the engine from.
 
 ### Building the desktop app
 The Tauri GUI is a separate build (Rust + WebView2) that wraps the published engine. It needs Rust, Node.js 20+
