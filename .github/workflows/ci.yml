@@ -35,6 +35,8 @@ jobs:
 
           dotnet run --project tools/ReleaseManifest/ReleaseManifest.csproj -c Release -- check --zip $zip --version 9.9.9
           if ($LASTEXITCODE -eq 0) { throw "a manifest for another version was accepted" }
+          # That failure is the point of this check; pwsh steps otherwise exit with the last command's code.
+          $global:LASTEXITCODE = 0
 
       - name: Check the mod pack manifest step
         # No game install needed: the target stages a stub folder and runs the real tool and the guard.
