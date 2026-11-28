@@ -1,8 +1,16 @@
 # Releasing
 
-One release per version. `vX.Y.Z` carries `BirdsHunterOffline.zip` (the mod) and `BirdsHunterInstaller.exe`
-(the installer); the release workflow refuses to attach an installer to a release without the archive, and
-refuses an archive that does not carry a manifest for that tag.
+One release per version. `vX.Y.Z` carries:
+
+| Asset | What it is |
+| --- | --- |
+| `BirdsHunterOffline-Installer-X.Y.Z-win64.zip` | The desktop app: Tauri GUI + the engine in `installer\` |
+| `BirdsHunterOffline-Installer-X.Y.Z-win64.zip.sha256` | Its checksum |
+| `BirdsHunterInstaller.exe` + `.sha256` | The engine alone, for scripts and `--update-installer` |
+| `BirdsHunterOffline.zip` | The mod archive, uploaded by hand from a machine with the game |
+
+The release workflow refuses to attach anything to a release without the mod archive, and refuses an archive
+that does not carry a manifest for that tag.
 
 ## 1. Bump the mod version
 
@@ -38,7 +46,9 @@ Publishing runs `.github/workflows/installer.yml`, which:
 1. checks the tag against both `<Version>` values,
 2. downloads `BirdsHunterOffline.zip` and verifies every file against its manifest and the tag's commit,
 3. builds, tests, optionally signs and uploads `BirdsHunterInstaller.exe` plus its `.sha256`,
-4. rewrites the notes from the commits since the previous release and retitles the release after the tag.
+4. builds the Tauri GUI against that engine and uploads `BirdsHunterOffline-Installer-X.Y.Z-win64.zip` plus its
+   `.sha256`, after asserting the exe is a GUI-subsystem binary carrying the comctl32 v6 manifest,
+5. rewrites the notes from the commits since the previous release and retitles the release after the tag.
 
 Nothing has to be uploaded by hand a second time.
 

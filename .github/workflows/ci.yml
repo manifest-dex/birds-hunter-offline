@@ -87,3 +87,60 @@ jobs:
 
           & $exe --backups | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "--backups exited $LASTEXITCODE" }
+
+  gui:
+    # The desktop app is the download users actually run, so it is built and inspected here.
+    # Both checks below caught real regressions: a console subsystem and a missing manifest.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+
+      - name: Publish the engine the GUI drives
+        run: >
+          dotnet publish installer/BirdsHunterInstaller.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:PublishTrimmed=true
+          -o out
+
+      - name: Stage the engine beside the GUI
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force tauri/src-tauri/installer | Out-Null
+          Copy-Item out/BirdsHunterInstaller.exe tauri/src-tauri/installer/
+
+      - name: Build the Tauri GUI
+        working-directory: tauri
+        run: |
+          npm ci
+          npm run build
+
+      - name: Check the GUI binary
+        shell: pwsh
+        run: |
+          $exe = 'tauri/src-tauri/target/release/birds-hunter-installer.exe'
+          if (-not (Test-Path $exe)) { throw "the GUI was not built" }
+
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $peHeader = [BitConverter]::ToInt32($bytes, 0x3C)
+          # Optional header starts at e_lfanew + 4 (signature) + 20 (COFF header); Subsystem is at +0x44.
+          $subsystem = [BitConverter]::ToUInt16($bytes, $peHeader + 24 + 0x44)
+          if ($subsystem -ne 2) {
+            throw "the GUI is a console binary (subsystem $subsystem): restore windows_subsystem = `"windows`" in main.rs"
+          }
+
+          # Without this manifest Windows loads comctl32 v5.82 and the app dies on launch (0xC0000139).
+          if (-not ([Text.Encoding]::UTF8.GetString($bytes) -match 'Microsoft\.Windows\.Common-Controls')) {
+            throw "the exe carries no comctl32 v6 manifest: build.rs must call tauri_build::build()"
+          }
+
+          Write-Host "GUI ok: $((Get-Item $exe).Length) bytes, GUI subsystem, manifest present"

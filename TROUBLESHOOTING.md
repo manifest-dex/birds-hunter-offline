@@ -2,54 +2,72 @@
 
 ## Common Issues
 
-### 1. WebView2 Runtime Error
-**Symptoms**: Installer exits immediately with error code -1073741511.
+### 1. The app exits immediately with 0xC0000139 (-1073741511)
+**Symptoms**: Nothing appears, or a hidden "Entry Point Not Found" dialog flashes; exit code `-1073741511`.
 
-**Cause**: WebView2 Runtime not installed.
+**Cause**: The binary was built without its Windows application manifest, so Windows loads `comctl32` v5.82,
+which has no `TaskDialogIndirect` export. Fixed in 1.2.0 (`build.rs` calls `tauri_build::build()`).
 
-**Solution**: Install from [https://aka.ms/getwebview2runtime](https://aka.ms/getwebview2runtime). Windows 10 1809+ has it pre-installed.
+**Solution**: Use a current release. If you build it yourself, make sure `tauri/src-tauri/build.rs` is
+`fn main() { tauri_build::build() }` and rebuild — an empty `build.rs` reproduces this exactly.
 
-### 2. Installer Won't Start
-**Symptoms**: "BirdsHunterInstaller.exe not found".
+### 2. "BirdsHunterInstaller.exe not found"
+**Symptoms**: The window opens but every action fails with this message.
 
-**Solution**: Rebuild: `cd tauri && bun run build`. Ensure .NET 8 SDK is installed.
+**Cause**: The engine was not extracted next to the GUI, or `installer\` was moved.
 
-### 3. --check Shows Errors
+**Solution**: Re-extract the release zip so that `installer\BirdsHunterInstaller.exe` sits beside
+`Birds Hunter Offline Installer.exe`. You can also run the engine directly.
+
+### 3. WebView2 Runtime missing
+**Symptoms**: A notice in the window pointing at https://aka.ms/getwebview2runtime.
+
+**Solution**: Install the WebView2 Runtime. Windows 10 1809+ and Windows 11 usually have it already.
+
+### 4. --check Shows Errors
 **Symptoms**: Installer reports issues finding the game.
 
-**Solution**: Use GUI "Change Folder" button, or run: `birds-hunter-installer.exe --path "C:\\Path\\To\\Birds Hunter"`
+**Solution**: Use the GUI's "Change Folder" button, or run:
+`installer\BirdsHunterInstaller.exe --path "C:\Path\To\Birds Hunter"`
 
-### 4. Permission Denied
+### 5. Permission Denied
 **Symptoms**: Access errors when writing to directories.
 
-**Solution**: Run as Administrator. Avoid system directories. Use custom folder like `C:\\Games\\Birds Hunter`.
+**Solution**: Avoid system directories and install to something like `C:\Games\Birds Hunter`. If the game
+itself lives under Program Files, run the app as Administrator.
 
-### 5. Antivirus False Positive
-**Symptoms**: Defender flags installer as malicious.
+### 6. Antivirus False Positive
+**Symptoms**: Defender flags the installer as malicious.
 
-**Solution**: False positive. Verify SHA-256 hash matches GitHub Releases. Add exception if concerned.
+**Solution**: False positive from an unsigned single-file exe. Verify the SHA-256 against the release
+(`.sha256` sidecars ship with the zip and the engine) before adding an exception.
 
-### 6. Version Mismatch
+### 7. Version Mismatch in CI
 **Symptoms**: CI fails with manifest version errors.
 
-**Solution**: Ensure `<Version>` in `BirdsHunterOffline.csproj` matches the release tag (e.g., `1.1.1` for `v1.1.1`).
+**Solution**: Ensure `<Version>` in `BirdsHunterOffline.csproj` matches the release tag (e.g., `1.2.0` for
+`v1.2.0`).
 
-### 7. Signing Errors
+### 8. Signing Errors
 **Symptoms**: "signing the installer failed".
 
-**Solution**: Configure `WINDOWS_SIGN_PFX_BASE64` secret, or skip signing — installer works unsigned.
+**Solution**: Configure the `WINDOWS_SIGN_PFX_BASE64` and `WINDOWS_SIGN_PFX_PASSWORD` secrets, or skip signing —
+the installer works unsigned.
 
-### 8. Portable Launcher Issues
-**Symptoms**: Launcher can't find exe or detect WebView2.
+### 9. The window is blank
+**Symptoms**: A window appears but no controls render.
 
-**Solution**: Verify binary at `tauri/src-tauri/target/release/birds-hunter-installer.exe`. Run from project root.
+**Cause**: A frontend asset or the Tauri global bridge is missing after a rebuild.
+
+**Solution**: Confirm `tauri/src-tauri/tauri.conf.json` keeps `"frontendDist": "../frontend"` and
+`"withGlobalTauri": true`, and that `tauri/frontend/index.html` exists. Rebuild with `cd tauri && npm run build`.
 
 ## Quick Fixes
 
 | Issue | Command |
 |-------|---------|
 | Install WebView2 | `start https://aka.ms/getwebview2runtime` |
-| Rebuild Tauri | `cd tauri && bun run build` |
-| Check version | `birds-hunter-installer.exe --version` |
-| Run check mode | `birds-hunter-installer.exe --check` |
-| Launch portable | `launch-installer-portable.bat` |
+| Rebuild the GUI | `cd tauri && npm ci && npm run build` |
+| Rebuild the engine | `dotnet publish installer/BirdsHunterInstaller.csproj -c Release -r win-x64 --self-contained true -o out` |
+| Check version | `installer\BirdsHunterInstaller.exe --version` |
+| Run check mode | `installer\BirdsHunterInstaller.exe --check` |

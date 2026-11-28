@@ -9,15 +9,24 @@ A lightweight BepInEx 6 (IL2CPP) mod for **Birds Hunter** that removes mandatory
 
 ## Installation
 
-Each release is one version of the mod and the installer together: every release carries both
-`BirdsHunterInstaller.exe` and `BirdsHunterOffline.zip`. There are no separate installer or mod releases.
+Each release is one version of the mod and the installer together: every release carries
+`BirdsHunterOffline-Installer-<version>-win64.zip` (the desktop app), `BirdsHunterInstaller.exe` (the same
+engine, for scripts and self-updates) and `BirdsHunterOffline.zip` (the mod). There are no separate installer
+or mod releases.
 
-### Option 1: Installer (recommended)
-1. Download `BirdsHunterInstaller.exe` from the [latest release](https://github.com/manifest-dex/birds-hunter-offline/releases/latest).
-2. Run it. It finds your game folder through the Windows registry and Steam libraries, then downloads and installs the newest mod build.
-3. Use menu item `1` to install or update. The installer checks GitHub releases on start and can update itself.
+### Option 1: Desktop app (recommended)
+1. Download `BirdsHunterOffline-Installer-<version>-win64.zip` from the [latest release](https://github.com/manifest-dex/birds-hunter-offline/releases/latest).
+2. Extract it anywhere. Keep `installer\BirdsHunterInstaller.exe` next to `Birds Hunter Offline Installer.exe` — that is the engine the window drives.
+3. Start `Birds Hunter Offline Installer.exe`. It finds your game folder through the Windows registry and Steam libraries, then downloads and installs the newest mod build.
 
-Non-interactive flags: `--detect`, `--check`, `--install [tag]`, `--update`, `--uninstall`, `--verify`, `--repair`,
+Requirements: Windows 10 1809 or later with the Microsoft WebView2 Runtime. Windows 11 and current Windows 10
+installs already include it; the app links to [the installer](https://aka.ms/getwebview2runtime) when it is missing.
+No .NET runtime is needed: the engine is a self-contained single file.
+
+### Option 1b: Command line
+The engine in the zip, or the standalone `BirdsHunterInstaller.exe` asset, takes flags instead of the window:
+
+`--detect`, `--check`, `--install [tag]`, `--update`, `--uninstall`, `--verify`, `--repair`,
 `--rollback`, `--restore-saves`, `--backups`, `--update-installer`, `--channel <stable|beta>`, `--repo <owner/name>`,
 `--path <folder>`, `--from-zip <file>`. Run with `--help` for the list. `BIRDSHUNTER_REPO=owner/name`
 points every lookup somewhere other than this repository, for forks and for testing.
@@ -34,11 +43,11 @@ profile: `--verify`, `--repair` and `--uninstall` still work after it.
 
 ### Verifying a download
 
-Every release lists the SHA-256 of each asset, and ships a `BirdsHunterInstaller.exe.sha256` sidecar. Compare
+Every release lists the SHA-256 of each asset, and ships `.sha256` sidecars for the zip and the engine. Compare
 before running anything:
 
 ```powershell
-Get-FileHash .\BirdsHunterInstaller.exe -Algorithm SHA256
+Get-FileHash .\BirdsHunterOffline-Installer-1.2.0-win64.zip -Algorithm SHA256
 Get-FileHash .\BirdsHunterOffline.zip -Algorithm SHA256
 ```
 
@@ -94,6 +103,23 @@ The manifest step itself needs no game install, so it can be checked on its own:
 ```powershell
 dotnet msbuild BirdsHunterOffline.csproj -t:TestReleaseManifest
 ```
+
+### Building the desktop app
+The Tauri GUI is a separate build (Rust + WebView2) that wraps the published engine. It needs Rust, Node.js 20+
+and the .NET SDK:
+
+```powershell
+dotnet publish installer/BirdsHunterInstaller.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -o out
+mkdir tauri\src-tauri\installer
+copy out\BirdsHunterInstaller.exe tauri\src-tauri\installer\
+cd tauri
+npm ci
+npm run build
+```
+
+That writes `tauri/src-tauri/target/release/birds-hunter-installer.exe`. Ship it beside the `installer` folder it
+reads the engine from. [tauri/BUILD.md](tauri/BUILD.md) has the details, including why the web assets live in
+`tauri/frontend` and why `build.rs` must embed the Windows manifest.
 
 See [RELEASING.md](RELEASING.md) for the release checklist, signing, dry runs and how to hold or roll back a
 bad release.

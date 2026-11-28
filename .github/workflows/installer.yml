@@ -109,6 +109,24 @@ jobs:
           -p:PublishSingleFile=true -p:PublishTrimmed=true
           -o out
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+
+      - name: Stage the engine beside the desktop app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force tauri/src-tauri/installer | Out-Null
+          Copy-Item out/BirdsHunterInstaller.exe tauri/src-tauri/installer/
+
+      - name: Build the desktop app
+        working-directory: tauri
+        run: |
+          npm ci
+          npm run build
+
       - name: Sign the installer (optional)
         shell: pwsh
         env:
@@ -147,6 +165,39 @@ jobs:
           "$hash  BirdsHunterInstaller.exe" | Set-Content out/BirdsHunterInstaller.exe.sha256 -Encoding ascii
           Write-Host "sha256 $hash"
 
+      - name: Package the desktop app
+        id: gui
+        shell: pwsh
+        run: |
+          # The Tauri window is what users download, so it is inspected before packaging rather than
+          # shipped on trust: a console subsystem or a missing manifest makes it unusable.
+          $gui = 'tauri/src-tauri/target/release/birds-hunter-installer.exe'
+          if (-not (Test-Path $gui)) { throw "the desktop app was not built" }
+          $bytes = [IO.File]::ReadAllBytes($gui)
+          $peHeader = [BitConverter]::ToInt32($bytes, 0x3C)
+          $subsystem = [BitConverter]::ToUInt16($bytes, $peHeader + 24 + 0x44)
+          if ($subsystem -ne 2) { throw "the desktop app is a console binary (subsystem $subsystem)" }
+          if (-not ([Text.Encoding]::UTF8.GetString($bytes) -match 'Microsoft\.Windows\.Common-Controls')) {
+            throw "the desktop app carries no comctl32 v6 manifest; build.rs must call tauri_build::build()"
+          }
+
+          # Staged after signing, so the archive holds the same engine binary the release attaches on its own.
+          $version = "${{ steps.version.outputs.version }}"
+          $stage = Join-Path $env:RUNNER_TEMP 'gui-package'
+          New-Item -ItemType Directory -Force (Join-Path $stage 'installer') | Out-Null
+          Copy-Item $gui (Join-Path $stage 'Birds Hunter Offline Installer.exe')
+          Copy-Item out/BirdsHunterInstaller.exe (Join-Path $stage 'installer/BirdsHunterInstaller.exe')
+
+          $zip = "out/BirdsHunterOffline-Installer-$version-win64.zip"
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path $zip -Leaf)" | Set-Content "$zip.sha256" -Encoding ascii
+
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          "hash=$hash" >> $env:GITHUB_OUTPUT
+          "size=$([math]::Round((Get-Item $zip).Length / 1MB, 1))" >> $env:GITHUB_OUTPUT
+          Write-Host "desktop app: $zip ($hash)"
+
       - name: Upload the installer
         if: ${{ env.DRY_RUN != 'true' }}
         shell: pwsh
@@ -156,6 +207,16 @@ jobs:
           $tag = "${{ steps.version.outputs.tag }}"
           gh release upload $tag out/BirdsHunterInstaller.exe out/BirdsHunterInstaller.exe.sha256 --clobber
           if ($LASTEXITCODE -ne 0) { throw "uploading the installer failed" }
+
+      - name: Upload the desktop app
+        if: ${{ env.DRY_RUN != 'true' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          gh release upload $tag "${{ steps.gui.outputs.zip }}" "${{ steps.gui.outputs.zip }}.sha256" --clobber
+          if ($LASTEXITCODE -ne 0) { throw "uploading the desktop app failed" }
 
       - name: Write release notes with checksums
         id: notes
@@ -211,7 +272,8 @@ jobs:
             "",
             "| File | Size | SHA-256 |",
             "| --- | --- | --- |",
-            "| ``BirdsHunterInstaller.exe`` | $exeSize MB | ``$exeHash`` |"
+            "| ``BirdsHunterOffline-Installer-$version-win64.zip`` (desktop app) | ${{ steps.gui.outputs.size }} MB | ``${{ steps.gui.outputs.hash }}`` |",
+            "| ``BirdsHunterInstaller.exe`` (engine / command line) | $exeSize MB | ``$exeHash`` |"
           )
           if ($zipAsset) {
             $zipDigest = if ($zipAsset.digest) { $zipAsset.digest -replace '^sha256:', '' } else { "see the asset digest" }
