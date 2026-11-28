@@ -6,7 +6,7 @@ One release per version. `vX.Y.Z` carries:
 | --- | --- |
 | `BirdsHunterOffline-Installer-X.Y.Z-win64.zip` | The desktop app: Tauri GUI + the engine in `installer\` |
 | `BirdsHunterOffline-Installer-X.Y.Z-win64.zip.sha256` | Its checksum |
-| `BirdsHunterInstaller.exe` + `.sha256` | The engine alone, for scripts and `--update-installer` |
+| `BirdsHunterInstaller.exe` + `.sha256` | The engine alone, the same one the window drives |
 | `BirdsHunterOffline.zip` | The mod archive, uploaded by hand from a machine with the game |
 
 The release workflow refuses to attach anything to a release without the mod archive, and refuses an archive
@@ -78,15 +78,9 @@ gh release edit v1.2.0 --prerelease
 ```
 
 Clients skip prereleases, so the previous release becomes latest again. Fix forward with a new tag, then
-clear the flag once the replacement is out — users who already installed the bad version can run:
-
-```powershell
-BirdsHunterInstaller.exe --rollback
-```
-
-Which reinstalls the version recorded before the current one. `--install v1.1.1` pins any release explicitly,
-`--repair` reinstalls the current one, and `--restore-saves` copies saved progress back from the newest
-backup if an upgrade damaged it.
+clear the flag once the replacement is out. Anyone already on the bad version can install the good one with
+**Install / Update** in the window, which keeps the replaced version in `%LOCALAPPDATA%\BirdsHunterOffline\backups`
+before writing.
 
 To hold a release *without* making it latest during a re-run, pass `mark_latest=false` when dispatching:
 
@@ -96,5 +90,6 @@ gh workflow run release -f tag=v1.2.0 -f mark_latest=false
 
 ## Beta builds
 
-Tag `v1.3.0-beta.1`, publish it as a prerelease, and testers opt in with `--channel beta`. Stable users never
-see it; promoting it means publishing a normal release (and, if the version differs, a tag matching it).
+Tag `v1.3.0-beta.1` and publish it as a prerelease. Stable users never see it, since the window only installs
+releases that are not prereleases; promoting it means publishing a normal release (and, if the version differs,
+a tag matching it).

@@ -1,45 +1,50 @@
-<# 
+<#
 .SYNOPSIS
 Build the BirdsHunterOffline mod archive from a game install.
 
 .DESCRIPTION
-Runs `dotnet build -c Release -p:GamePath=<path>` to produce BirdsHunterOffline.zip
-with its release-manifest.json, then packages the output as BirdsHunterOffline.zip.
-Requires .NET 8 SDK and a path to a Birds Hunter game install (with BepInEx 6 IL2CPP).
+Runs `dotnet build -c Release -p:GamePath=<path>` and reports the archive the build writes
+(`BirdsHunterOffline.zip` next to the built assembly), with its `release-manifest.json` inside.
+Requires the .NET SDK and a Birds Hunter install with BepInEx 6 IL2CPP.
 
 .EXAMPLE
 .\scripts\build-mod.ps1 -GamePath "C:\Games\Birds Hunter"
 #>
 param(
-    [Parameter(Mandatory=$true)]
+    [Parameter(Mandatory = $true)]
     [string]$GamePath
 )
 
-Write-Host "Building mod archive for game at: $GamePath"
+$root = Split-Path -Parent $PSScriptRoot
+Push-Location $root
+try {
+    if (-not (Test-Path (Join-Path $GamePath 'BirdsHunter.exe'))) {
+        Write-Warning "'$GamePath' does not contain BirdsHunter.exe; the build will probably fail on the interop assemblies."
+    }
 
-# Publish the mod project with the game path
-$modProj = "BirdsHunterOffline.csproj"
-$config = "Release"
-$runtime = "win-x64"
+    Write-Host "Building the mod archive for: $GamePath"
+    dotnet build BirdsHunterOffline.csproj -c Release -p:GamePath="$GamePath"
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet build failed (exit $LASTEXITCODE). Check GamePath and that the game install has BepInEx 6 IL2CPP."
+    }
 
-Write-Host "Running: dotnet build -c $config -p:GamePath=$GamePath"
-$buildResult = dotnet build $modProj -c $config -p:GamePath=$GamePath
-if ($LASTEXITCODE -ne 0) {
-    throw "dotnet build failed (exit code $LASTEXITCODE). Check that GamePath is correct and the game install is complete."
+    # The project writes the archive beside the built assembly (see ZipPath in the csproj).
+    $zip = Get-ChildItem -Path bin/Release -Filter BirdsHunterOffline.zip -Recurse -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $zip) {
+        throw "The build did not write BirdsHunterOffline.zip under bin/Release. Packaging stops when the manifest step fails."
+    }
+
+    $hash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
+    "$hash  $($zip.Name)" | Set-Content "$($zip.FullName).sha256" -Encoding ascii
+
+    Write-Host ""
+    Write-Host "Archive:  $($zip.FullName)"
+    Write-Host "SHA-256:  $hash"
+    Write-Host ""
+    Write-Host "Upload both files to the release; the release workflow refuses to publish until the archive's"
+    Write-Host "release-manifest.json matches the tag."
 }
-
-# Find the output zip; the mod project should produce BirdsHunterOffline.zip
-$zipDir = Join-Path $PWD "out"
-$expectedZip = Join-Path $zipDir "BirdsHunterOffline.zip"
-if (-not (Test-Path $expectedZip)) {
-    # Some templates put output next to the csproj; try common locations
-    $expectedZip = Join-Path $PWD "BirdsHunterOffline.zip"
+finally {
+    Pop-Location
 }
-
-if (-not (Test-Path $expectedZip)) {
-    throw "Expected BirdsHunterOffline.zip not found in $zipDir. The mod build may need adjustment."
-}
-
-# Optionally sign/hash: we just package it as the release archive
-Write-Host "Mod archive built at: $expectedZip"
-Write-Host "Next: upload BirdsHunterOffline.zip and BirdsHunterOffline.zip.sha256 to the release."

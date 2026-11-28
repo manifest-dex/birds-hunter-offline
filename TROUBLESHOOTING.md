@@ -24,11 +24,11 @@ which has no `TaskDialogIndirect` export. Fixed in 1.2.0 (`build.rs` calls `taur
 
 **Solution**: Install the WebView2 Runtime. Windows 10 1809+ and Windows 11 usually have it already.
 
-### 4. --check Shows Errors
-**Symptoms**: Installer reports issues finding the game.
+### 4. The window cannot find the game
+**Symptoms**: Check Updates or Install / Update reports that it could not locate Birds Hunter.
 
-**Solution**: Use the GUI's "Change Folder" button, or run:
-`installer\BirdsHunterInstaller.exe --path "C:\Path\To\Birds Hunter"`
+**Solution**: Use the window's "Change Folder" button and pick the folder that contains `BirdsHunter.exe`.
+If the folder is under Program Files, run the window as Administrator.
 
 ### 5. Permission Denied
 **Symptoms**: Access errors when writing to directories.
@@ -69,5 +69,5 @@ the installer works unsigned.
 | Install WebView2 | `start https://aka.ms/getwebview2runtime` |
 | Rebuild the GUI | `cd tauri && npm ci && npm run build` |
 | Rebuild the engine | `dotnet publish installer/BirdsHunterInstaller.csproj -c Release -r win-x64 --self-contained true -o out` |
-| Check version | `installer\BirdsHunterInstaller.exe --version` |
-| Run check mode | `installer\BirdsHunterInstaller.exe --check` |
+| Check for updates | Click **Check Updates** in the window |
+| Re-pick the game folder | Click **Change Folder** in the window |

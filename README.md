@@ -33,18 +33,24 @@ Requirements: Windows 10 1809 or later with the Microsoft WebView2 Runtime. Wind
 installs already include it; the app links to [the installer](https://aka.ms/getwebview2runtime) when it is missing.
 No .NET runtime is needed: the engine is a self-contained single file.
 
-### Option 1b: Command line
-The engine in the zip, or the standalone `BirdsHunterInstaller.exe` asset, takes flags instead of the window:
+### What the window can do
+Everything is a button, and every button reports in the log panel:
 
-`detect`, `check`, `install [tag]`, `update`, `uninstall`, `verify`, `repair`,
-`rollback`, `restore-saves`, `backups`, `update-installer`, `channel <stable|beta>`, `repo <owner/name>`,
-`path <folder>`, `from-zip <file>`. Run with `--help` for the list. `BIRDSHUNTER_REPO=owner/name`
-points every lookup somewhere other than this repository, for forks and for testing.
+| Button | What it does |
+| --- | --- |
+| **Install / Update** | Installs the newest release, or updates the copy already next to your game |
+| **Check Updates** | Reads the release list and tells you whether a newer version exists |
+| **Change Folder** | Picks the game folder when detection guesses wrong |
+| **Uninstall** | Removes the mod and offers to restore your saved progress |
+| **Verify** | Compares every installed file, including `release-manifest.json`, against the release |
+| **Backups** | Lists the kept backup folders and what each one holds |
 
-The installer registers itself in **Settings > Apps** (with an uninstall entry and a Start menu shortcut), keeps the three newest backup folders in `%LOCALAPPDATA%\BirdsHunterOffline\backups`, downloads only the archive entries that changed since the installed version, and verifies a new installer by running its `--version` before replacing itself.
+The installer registers itself in **Settings > Apps** (with an uninstall entry and a Start menu shortcut), keeps the
+three newest backup folders in `%LOCALAPPDATA%\BirdsHunterOffline\backups`, and downloads only the archive entries
+that changed since the installed version.
 
 Beside your game it also writes `BirdsHunterOffline.install.json`, so an install record survives a wiped Windows
-profile: `--verify`, `--repair` and `--uninstall` still work after it.
+profile and the window can still verify or uninstall it.
 
 ### Option 2: Manual
 1. Download the latest `BirdsHunterOffline.zip` from the Releases section.
@@ -65,20 +71,14 @@ The installer checks the same digests itself for every asset it downloads.
 
 ## Keeping installs healthy
 
-| Command | What it does |
-| --- | --- |
-| `verify` | Compares every file the installed release ships — including its `release-manifest.json` — with what is on disk, and flags installed files the release no longer ships. Uses range requests, not a download. |
-| `repair` | Reinstalls the version that is currently installed. |
-| `rollback` | Reinstalls the version installed before this one. |
-| `install v1.1.1` | Installs one specific release instead of the latest. |
-| `restore-saves` | Copies saved progress back from the newest kept backup. |
+**Verify** re-reads every file the installed release ships — including `release-manifest.json` — and flags anything
+missing or changed, without downloading the archive again. **Backups** lists the folders kept before each change.
 
-Saved progress (`BepInEx/config/BirdsHunterOffline`) is copied into the backup folder before anything is
-written, so an upgrade or uninstall cannot silently lose it. Backups are kept three deep and shown by `--backups`.
+Saved progress (`BepInEx/config/BirdsHunterOffline`) is copied into the backup folder before anything is written,
+so an upgrade or uninstall cannot silently lose it. Backups are kept three deep.
 
-### Beta builds
-
-`beta` (or `beta --update`) includes prereleases, so a build can be tried before it becomes latest for everyone. The choice is remembered. Stable is the default.
+The engine can also repair or roll back an install, pin an older release, and follow the beta channel; those
+operations are not in the window yet.
 
 ### Release provenance
 
