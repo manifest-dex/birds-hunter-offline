@@ -25,15 +25,15 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP "manifest-check"
           New-Item -ItemType Directory -Force $root | Out-Null
           Set-Content -Path (Join-Path $root "file.txt") -Value "hello" -Encoding utf8
-          dotnet run --project tools/ReleaseManifest/ReleaseManifest.csproj -c Release -- create --dir $root --version 1.2.3 --commit 0123456789abcdef
+          dotnet run --project tools/ReleaseManifest/ReleaseManifest.csproj -c Release -- create --dir $root 1.2.3 --commit 0123456789abcdef
           if ($LASTEXITCODE -ne 0) { throw "creating a manifest failed" }
 
           $zip = Join-Path $env:RUNNER_TEMP "manifest-check.zip"
           Compress-Archive -Path (Join-Path $root '*') -DestinationPath $zip -Force
-          dotnet run --project tools/ReleaseManifest/ReleaseManifest.csproj -c Release -- check --zip $zip --version 1.2.3 --commit 0123456789abcdef
+          dotnet run --project tools/ReleaseManifest/ReleaseManifest.csproj -c Release -- check --zip $zip 1.2.3 --commit 0123456789abcdef
           if ($LASTEXITCODE -ne 0) { throw "checking a freshly built archive failed" }
 
-          dotnet run --project tools/ReleaseManifest/ReleaseManifest.csproj -c Release -- check --zip $zip --version 9.9.9
+          dotnet run --project tools/ReleaseManifest/ReleaseManifest.csproj -c Release -- check --zip $zip 9.9.9
           if ($LASTEXITCODE -eq 0) { throw "a manifest for another version was accepted" }
           # That failure is the point of this check; pwsh steps otherwise exit with the last command's code.
           $global:LASTEXITCODE = 0
@@ -62,31 +62,31 @@ jobs:
           if (-not (Test-Path $exe)) { throw "the installer was not published" }
           Write-Host "size: $((Get-Item $exe).Length) bytes"
 
-          $version = (& $exe --version | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0) { throw "--version exited $LASTEXITCODE" }
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "--version printed '$version'" }
+          $version = (& $exe | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "exited $LASTEXITCODE" }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "printed '$version'" }
           Write-Host "version: $version"
 
-          & $exe --detect | Out-Host
+          & $exe detect | Out-Host
           # 0 = found, 2 = no game on this runner. Anything else is a crash.
-          if ($LASTEXITCODE -notin 0, 2) { throw "--detect exited $LASTEXITCODE" }
+          if ($LASTEXITCODE -notin 0, 2) { throw "detect exited $LASTEXITCODE" }
 
-          & $exe --no-self-update --check | Out-Host
+          & $exe no-self-update check | Out-Host
           # 0 = release list read, 1 = GitHub refused (rate limit). Anything else is a crash.
-          if ($LASTEXITCODE -notin 0, 1) { throw "--check exited $LASTEXITCODE" }
+          if ($LASTEXITCODE -notin 0, 1) { throw "check exited $LASTEXITCODE" }
 
-          & $exe --install | Out-Host
+          & $exe install | Out-Host
           # 0 = install started, 1 = GitHub refused (rate limit), 2 = no game on the runner.
           # Anything else is a crash.
-          if ($LASTEXITCODE -notin 0, 1, 2) { throw "--install exited $LASTEXITCODE" }
+          if ($LASTEXITCODE -notin 0, 1, 2) { throw "install exited $LASTEXITCODE" }
 
-          & $exe --update | Out-Host
+          & $exe update | Out-Host
           # 0 = update check started, 1 = GitHub refused (rate limit), 2 = no game on the runner.
           # Anything else is a crash.
-          if ($LASTEXITCODE -notin 0, 1, 2) { throw "--update exited $LASTEXITCODE" }
+          if ($LASTEXITCODE -notin 0, 1, 2) { throw "update exited $LASTEXITCODE" }
 
-          & $exe --backups | Out-Host
-          if ($LASTEXITCODE -ne 0) { throw "--backups exited $LASTEXITCODE" }
+          & $exe backups | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "backups exited $LASTEXITCODE" }
 
   gui:
     # The desktop app is the download users actually run, so it is built and inspected here.

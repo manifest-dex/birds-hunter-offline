@@ -31,7 +31,7 @@
     .status .ok { color: #66bb6a; }
     .status .warn { color: #ffb74d; }
     .status .err { color: #ef5350; }
-    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     button {
       background: #2d2d2d;
       border: 1px solid #3d3d3d;
@@ -111,6 +111,9 @@
       <button id="btnUninstall" class="danger" disabled><span class="spinner hidden"></span> Uninstall</button>
       <button id="btnVerify" disabled><span class="spinner hidden"></span> Verify</button>
       <button id="btnBackups" disabled><span class="spinner hidden"></span> Backups</button>
+      <button id="btnRepair" disabled><span class="spinner hidden"></span> Repair</button>
+      <button id="btnRollback" disabled><span class="spinner hidden"></span> Rollback</button>
+      <button id="btnChannel" disabled><span class="spinner hidden"></span> Channel</button>
     </div>
 
     <div class="log-area" id="logArea"></div>
@@ -128,7 +131,7 @@
       area.appendChild(div);
       area.scrollTop = area.scrollHeight;
     };
-    const buttons = ['btnInstall', 'btnCheck', 'btnFolder', 'btnUninstall', 'btnVerify', 'btnBackups'];
+    const buttons = ['btnInstall', 'btnCheck', 'btnFolder', 'btnUninstall', 'btnVerify', 'btnBackups', 'btnRepair', 'btnRollback', 'btnChannel'];
     const enableButtons = (on) => buttons.forEach((id) => { $(id).disabled = !on; });
     const setBusy = (btn, busy) => {
       btn.disabled = busy;
@@ -162,7 +165,7 @@
         if (!(await invoke('check_webview2'))) {
           $('webviewNotice').classList.remove('hidden');
         }
-        renderStatus(await run(['--check']));
+        renderStatus(await run(['check']));
         enableButtons(true);
       } catch (err) {
         $('status').innerHTML = `<span class="err">${err}</span>`;
@@ -176,8 +179,8 @@
       try {
         const out = await run(args);
         log(out || '(no output)', 'ok');
-        if (['--check', '--install', '--update', '--verify'].includes(args[0])) {
-          renderStatus(await run(['--check']));
+        if (['check', 'install', 'update', 'verify'].includes(args[0])) {
+          renderStatus(await run(['check']));
         }
       } catch (err) {
         log(String(err), 'err');
@@ -185,13 +188,17 @@
       setBusy(btn, false);
     }
 
-    $('btnInstall').onclick = () => runCmd($('btnInstall'), ['--install']);
-    $('btnCheck').onclick = () => runCmd($('btnCheck'), ['--check']);
-    $('btnVerify').onclick = () => runCmd($('btnVerify'), ['--verify']);
-    $('btnBackups').onclick = () => runCmd($('btnBackups'), ['--backups']);
+    $('btnInstall').onclick = () => runCmd($('btnInstall'), ['install']);
+    $('btnCheck').onclick = () => runCmd($('btnCheck'), ['check']);
+    $('btnVerify').onclick = () => runCmd($('btnVerify'), ['verify']);
+    $('btnBackups').onclick = () => runCmd($('btnBackups'), ['backups']);
     $('btnUninstall').onclick = () => {
-      if (confirm('Remove the mod and restore your saves?')) runCmd($('btnUninstall'), ['--uninstall']);
+      if (confirm('Remove the mod and restore your saves?')) runCmd($('btnUninstall'), ['uninstall']);
     };
+
+    $('btnRepair').onclick = () => runCmd($('btnRepair'), ['repair']);
+    $('btnRollback').onclick = () => runCmd($('btnRollback'), ['rollback']);
+    $('btnChannel').onclick = () => runCmd($('btnChannel'), ['channel', 'stable']);
 
     $('btnFolder').onclick = async () => {
       const btn = $('btnFolder');
@@ -200,7 +207,7 @@
         const folder = await invoke('pick_folder');
         if (folder) {
           log(`Selected: ${folder}`, 'ok');
-          renderStatus(await run(['--path', folder, '--check']));
+          renderStatus(await run(['path', folder, 'check']));
         }
       } catch (err) {
         log(String(err), 'err');

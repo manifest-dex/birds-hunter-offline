@@ -33,45 +33,45 @@ public sealed class Options
             var arg = args[i];
             switch (arg.ToLowerInvariant())
             {
-                case "--help" or "-h" or "/?":
+                case "help" or "-h" or "/?":
                     options.Help = true;
                     break;
-                case "--version" or "-v":
+                case "version" or "-v":
                     options.Version = true;
                     break;
-                case "--detect":
+                case "detect":
                     options.Detect = true;
                     break;
-                case "--check":
+                case "check":
                     options.Check = true;
                     break;
-                case "--backups":
+                case "backups":
                     options.ListBackups = true;
                     break;
-                case "--install":
+                case "install":
                     options.Install = true;
                     if (i + 1 < args.Length && !args[i + 1].StartsWith("-", StringComparison.Ordinal))
                         options.InstallTag = args[++i];
                     break;
-                case "--update":
+                case "update":
                     options.Update = true;
                     break;
-                case "--uninstall":
+                case "uninstall":
                     options.Uninstall = true;
                     break;
-                case "--verify":
+                case "verify":
                     options.Verify = true;
                     break;
-                case "--repair":
+                case "repair":
                     options.Repair = true;
                     break;
-                case "--rollback":
+                case "rollback":
                     options.Rollback = true;
                     break;
-                case "--restore-saves":
+                case "restore-saves":
                     options.RestoreSaves = true;
                     break;
-                case "--channel":
+                case "channel":
                     if (i + 1 >= args.Length)
                     {
                         error = "--channel needs stable or beta.";
@@ -90,7 +90,7 @@ public sealed class Options
                             return false;
                     }
                     break;
-                case "--repo":
+                case "repo":
                     if (i + 1 >= args.Length || !args[i + 1].Contains('/'))
                     {
                         error = "--repo needs an owner/name argument.";
@@ -98,13 +98,13 @@ public sealed class Options
                     }
                     options.Repo = args[++i];
                     break;
-                case "--update-installer":
+                case "update-installer":
                     options.UpdateInstaller = true;
                     break;
-                case "--no-self-update" or "--updated":
+                case "no-self-update" or "updated":
                     options.NoSelfUpdate = true;
                     break;
-                case "--path" or "-p":
+                case "path" or "-p":
                     if (i + 1 >= args.Length)
                     {
                         error = "--path needs a folder argument.";
@@ -112,7 +112,7 @@ public sealed class Options
                     }
                     options.Path = args[++i];
                     break;
-                case "--from-zip":
+                case "from-zip":
                     if (i + 1 >= args.Length)
                     {
                         error = "--from-zip needs an archive argument.";

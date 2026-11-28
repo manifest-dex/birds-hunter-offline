@@ -130,11 +130,11 @@ public static class SelfUpdater
             var start = new ProcessStartInfo(self) { UseShellExecute = true };
             foreach (var arg in Environment.GetCommandLineArgs().Skip(1))
             {
-                if (arg.Equals("--no-self-update", StringComparison.OrdinalIgnoreCase)) continue;
-                if (arg.Equals("--updated", StringComparison.OrdinalIgnoreCase)) continue;
+                if (arg.Equals("no-self-update", StringComparison.OrdinalIgnoreCase)) continue;
+                if (arg.Equals("updated", StringComparison.OrdinalIgnoreCase)) continue;
                 start.ArgumentList.Add(arg);
             }
-            start.ArgumentList.Add("--updated");
+            start.ArgumentList.Add("updated");
             Process.Start(start);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -154,7 +154,7 @@ public static class SelfUpdater
     {
         try
         {
-            var start = new ProcessStartInfo(path, "--version")
+            var start = new ProcessStartInfo(path, "version")
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,

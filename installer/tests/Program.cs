@@ -275,22 +275,22 @@ Check("the exact asset names are matched",
     exactAssets.ModPackage?.Name == GameRelease.ModArchiveName && exactAssets.Installer?.Name == GameRelease.InstallerName);
 
 // Command line: pinning a tag, channels, repo override and mutually exclusive maintenance commands.
-Check("--install with a tag pins that tag",
-    Options.TryParse(new[] { "--install", "v1.0.0" }, out var pinned, out _) && pinned.InstallTag == "v1.0.0");
-Check("--install without a tag uses latest",
-    Options.TryParse(new[] { "--install" }, out var untagged, out _) && untagged.InstallTag == null && untagged.Install);
-Check("--channel beta is accepted",
-    Options.TryParse(new[] { "--check", "--channel", "beta" }, out var betaOption, out _) &&
+Check("install with a tag pins that tag",
+    Options.TryParse(new[] { "install", "v1.0.0" }, out var pinned, out _) && pinned.InstallTag == "v1.0.0");
+Check("install without a tag uses latest",
+    Options.TryParse(new[] { "install" }, out var untagged, out _) && untagged.InstallTag == null && untagged.Install);
+Check("channel beta is accepted",
+    Options.TryParse(new[] { "check", "channel", "beta" }, out var betaOption, out _) &&
     betaOption.Channel == ReleaseChannel.Beta);
-Check("an unknown channel is rejected", !Options.TryParse(new[] { "--channel", "nightly" }, out _, out _));
-Check("--repo needs owner/name",
-    Options.TryParse(new[] { "--check", "--repo", "acme/fork" }, out var repoOption, out _) && repoOption.Repo == "acme/fork");
-Check("a repo without an owner is rejected", !Options.TryParse(new[] { "--repo", "fork" }, out _, out _));
-Check("two maintenance commands are rejected", !Options.TryParse(new[] { "--verify", "--repair" }, out _, out _));
-Check("--verify parses", Options.TryParse(new[] { "--verify" }, out var verifyOption, out _) && verifyOption.Verify);
-Check("--rollback parses", Options.TryParse(new[] { "--rollback" }, out var rollbackOption, out _) && rollbackOption.Rollback);
+Check("an unknown channel is rejected", !Options.TryParse(new[] { "channel", "nightly" }, out _, out _));
+Check("repo needs owner/name",
+    Options.TryParse(new[] { "repo", "acme/fork" }, out var repoOption, out _) && repoOption.Repo == "acme/fork");
+Check("repo without owner rejected", !Options.TryParse(new[] { "repo", "fork" }, out _, out _));
+Check("two maintenance commands are rejected", !Options.TryParse(new[] { "verify", "repair" }, out _, out _));
+Check("verify parses", Options.TryParse(new[] { "verify" }, out var verifyOption, out _) && verifyOption.Verify);
+Check("rollback parses", Options.TryParse(new[] { "rollback" }, out var rollbackOption, out _) && rollbackOption.Rollback);
 Check("--restore-saves parses",
-    Options.TryParse(new[] { "--restore-saves" }, out var restoreOption, out _) && restoreOption.RestoreSaves);
+    Options.TryParse(new[] { "restore-saves" }, out var restoreOption, out _) && restoreOption.RestoreSaves);
 
 // Release manifest: an archive proves which version it was built for and that its bytes are unchanged.
 var manifestRoot = Path.Combine(Path.GetTempPath(), "bho-manifest-" + Guid.NewGuid().ToString("N")[..8]);
