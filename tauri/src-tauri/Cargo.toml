@@ -1,0 +1,21 @@
+[package]
+name = "birds-hunter-installer"
+version = "1.2.0"
+description = "Birds Hunter Offline Mod Installer"
+authors = ["manifest-dex"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.0", features = ["macros", "rt-multi-thread"] }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"

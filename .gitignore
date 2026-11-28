@@ -1,5 +1,24 @@
+# .NET build output
 bin/
 obj/
 .vs/
 *.user
 *.suo
+
+# Publish output
+/out/
+/out-gui/
+/out-trimmed/
+
+# Tauri / Rust
+node_modules/
+tauri/src-tauri/target/
+**/target/
+
+# Bundled engine copy (built by the .NET publish step)
+tauri/src-tauri/installer/*.exe
+
+# Logs and scratch
+stderr.txt
+stdout.txt
+*.log
