@@ -76,12 +76,14 @@ jobs:
           if ($LASTEXITCODE -notin 0, 1) { throw "--check exited $LASTEXITCODE" }
 
           & $exe --install | Out-Host
-          # 0 = install started, 1 = GitHub refused (rate limit). Anything else is a crash.
-          if ($LASTEXITCODE -notin 0, 1) { throw "--install exited $LASTEXITCODE" }
+          # 0 = install started, 1 = GitHub refused (rate limit), 2 = no game on the runner.
+          # Anything else is a crash.
+          if ($LASTEXITCODE -notin 0, 1, 2) { throw "--install exited $LASTEXITCODE" }
 
           & $exe --update | Out-Host
-          # 0 = update check started, 1 = GitHub refused (rate limit). Anything else is a crash.
-          if ($LASTEXITCODE -notin 0, 1) { throw "--update exited $LASTEXITCODE" }
+          # 0 = update check started, 1 = GitHub refused (rate limit), 2 = no game on the runner.
+          # Anything else is a crash.
+          if ($LASTEXITCODE -notin 0, 1, 2) { throw "--update exited $LASTEXITCODE" }
 
           & $exe --backups | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "--backups exited $LASTEXITCODE" }
