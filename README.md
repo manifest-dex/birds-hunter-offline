@@ -9,6 +9,9 @@ A lightweight BepInEx 6 (IL2CPP) mod for **Birds Hunter** that removes mandatory
 
 ## Installation
 
+Each release is one version of the mod and the installer together: every release carries both
+`BirdsHunterInstaller.exe` and `BirdsHunterOffline.zip`. There are no separate installer or mod releases.
+
 ### Option 1: Installer (recommended)
 1. Download `BirdsHunterInstaller.exe` from the [latest release](https://github.com/manifest-dex/birds-hunter-offline/releases/latest).
 2. Run it. It finds your game folder through the Windows registry and Steam libraries, then downloads and installs the newest mod build.

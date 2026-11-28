@@ -1,4 +1,4 @@
-name: installer
+name: release
 
 on:
   release:
@@ -49,6 +49,20 @@ jobs:
           }
           Write-Host "tag and source agree on $declared"
 
+      - name: Require the mod archive in this release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # One release per version: the mod archive and the installer are attached to the same release,
+          # so refuse to build an installer that would leave the release unusable without the mod.
+          $tag = "${{ steps.version.outputs.tag }}"
+          $release = gh release view $tag --json assets | ConvertFrom-Json
+          if (-not ($release.assets | Where-Object { $_.name -like '*.zip' })) {
+            throw "Release $tag has no mod archive (.zip). Upload BirdsHunterOffline.zip to $tag first; the installer is added to that same release."
+          }
+          Write-Host "$tag already carries the mod archive; attaching the installer to the same release"
+
       - name: Detection checks
         run: dotnet run --project installer/tests -c Release
 
@@ -77,8 +91,30 @@ jobs:
           $release = gh release view $tag --json assets | ConvertFrom-Json
           $zipAsset = $release.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
 
-          $previous = git describe --tags --abbrev=0 "$tag^" 2>$null
-          if ($LASTEXITCODE -eq 0 -and $previous) { $range = "$previous..$tag" } else { $range = $tag }
+          # Find the previous release through the GitHub API rather than local tags, so the note range
+          # survives deleted tags. Only tags that exist locally are used (fetch-depth: 0 fetches them),
+          # and only when they are ancestors of this tag, so a re-run for an older release still works.
+          $headCommit = (git rev-parse "$tag^{commit}").Trim()
+          $previous = $null
+          $releases = gh release list --limit 100 --exclude-drafts --json tagName,createdAt | ConvertFrom-Json
+          foreach ($release in ($releases | Sort-Object { [datetime]$_.createdAt } -Descending)) {
+            if (-not $release.tagName -or $release.tagName -eq $tag) { continue }
+            $candidateCommit = git rev-parse --verify --quiet "refs/tags/$($release.tagName)^{commit}" 2>$null
+            if (-not $candidateCommit) {
+              git fetch --quiet --tags origin 2>$null
+              $candidateCommit = git rev-parse --verify --quiet "refs/tags/$($release.tagName)^{commit}" 2>$null
+            }
+            if (-not $candidateCommit) { continue }
+            git merge-base --is-ancestor $candidateCommit $headCommit 2>$null
+            if ($LASTEXITCODE -eq 0) { $previous = $release.tagName; break }
+          }
+          if ($previous) {
+            $range = "$previous..$tag"
+            Write-Host "notes cover $range (previous release $previous)"
+          } else {
+            $range = $tag
+            Write-Host "no earlier release tag found; notes cover history up to $tag"
+          }
           $commits = (git log --no-merges --pretty=format:'- %s' $range) -join "`n"
           if (-not $commits) { $commits = "- No committed changes recorded for this tag." }
 
@@ -88,6 +124,8 @@ jobs:
             $commits,
             "",
             "## Downloads",
+            "",
+            "Everything for this version ships in this one release: the installer and the mod archive.",
             "",
             "| File | Size | SHA-256 |",
             "| --- | --- | --- |",
@@ -112,5 +150,6 @@ jobs:
 
           $notes = Join-Path $env:RUNNER_TEMP "release-notes.md"
           $lines | Set-Content -Path $notes -Encoding utf8
-          gh release edit $tag --notes-file $notes --latest
+          # Keep the release titled after its tag: one release per version, no separate "- Installer" releases.
+          gh release edit $tag --title $tag --notes-file $notes --latest
           Write-Host "notes written for $tag"
