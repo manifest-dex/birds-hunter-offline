@@ -22,3 +22,4 @@ tauri/src-tauri/installer/*.exe
 stderr.txt
 stdout.txt
 *.log
+tauri/src-tauri/gen/
