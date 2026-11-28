@@ -9,10 +9,14 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- Must equal the release tag: the packaged archive records it and the release workflow checks it. -->
+    <Version>1.1.1</Version>
     <GamePath Condition="'$(GamePath)' == ''">..\..</GamePath>
     <BepInExCore>$(GamePath)\BepInEx\core</BepInExCore>
     <Interop>$(GamePath)\BepInEx\interop</Interop>
     <NoWarn>CS0436;CS8981;CS0649</NoWarn>
+    <!-- Overridable so the target can be pointed at a broken tool while testing the guard. -->
+    <ReleaseManifestToolProject Condition="'$(ReleaseManifestToolProject)' == ''">$(MSBuildThisFileDirectory)tools/ReleaseManifest/ReleaseManifest.csproj</ReleaseManifestToolProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,6 +36,7 @@
   <Target Name="PackageMod" AfterTargets="Build">
     <PropertyGroup>
       <StageDir>$(IntermediateOutputPath)package</StageDir>
+      <ManifestPath>$(StageDir)/release-manifest.json</ManifestPath>
       <ZipPath>$(OutputPath)BirdsHunterOffline.zip</ZipPath>
     </PropertyGroup>
     <RemoveDir Directories="$(StageDir)" />
@@ -44,8 +49,71 @@
     <Copy SourceFiles="@(BepInExCoreFiles)" DestinationFiles="@(BepInExCoreFiles->'$(StageDir)\BepInEx\core\%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="@(DotnetRuntimeFiles)" DestinationFiles="@(DotnetRuntimeFiles->'$(StageDir)\dotnet\%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(StageDir)\BepInEx\plugins" />
+
+    <!-- Record what is inside the archive, so the release can prove it matches the tag it is attached to. -->
+    <MSBuild Projects="$(MSBuildProjectFullPath)"
+             Targets="WriteReleaseManifest"
+             Properties="StageDir=$(StageDir);ManifestPath=$(ManifestPath);Version=$(Version)" />
+
     <ZipDirectory SourceDirectory="$(StageDir)" DestinationFile="$(ZipPath)" Overwrite="true" />
-    <Message Importance="High" Text="Packaged mod archive -> $(ZipPath)" />
+    <Error Condition="!Exists('$(ZipPath)')"
+           Text="The mod archive was not written to $(ZipPath)." />
+    <Message Importance="High" Text="Packaged mod archive -&gt; $(ZipPath)" />
+  </Target>
+
+  <!-- Writes release-manifest.json into a staged folder. Run standalone with -t:TestReleaseManifest. -->
+  <Target Name="WriteReleaseManifest">
+    <Error Condition="'$(StageDir)' == ''"
+           Text="StageDir is empty; there is nothing to describe in a release manifest." />
+    <Error Condition="!Exists('$(StageDir)')"
+           Text="The staging folder $(StageDir) does not exist; the release manifest cannot be written." />
+    <PropertyGroup>
+      <ManifestPath Condition="'$(ManifestPath)' == ''">$(StageDir)/release-manifest.json</ManifestPath>
+    </PropertyGroup>
+
+    <Exec Command="git rev-parse HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low" IgnoreExitCode="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="PackCommitRaw" />
+    </Exec>
+    <PropertyGroup>
+      <PackCommit>$([System.String]::Copy('$(PackCommitRaw)').Trim())</PackCommit>
+    </PropertyGroup>
+
+    <Exec Command="dotnet run --project &quot;$(ReleaseManifestToolProject)&quot; -c Release -- create --dir &quot;$(StageDir)&quot; --version &quot;$(Version)&quot; --commit &quot;$(PackCommit)&quot;" />
+
+    <MSBuild Projects="$(MSBuildProjectFullPath)"
+             Targets="VerifyReleaseManifest"
+             Properties="ManifestPath=$(ManifestPath)" />
+  </Target>
+
+  <Target Name="VerifyReleaseManifest">
+    <Error Condition="'$(ManifestPath)' == ''"
+           Text="No release manifest path was given, so the archive could not prove which version and commit it belongs to." />
+    <Error Condition="!Exists('$(ManifestPath)')"
+           Text="release-manifest.json was not written to '$(ManifestPath)'. Packaging stops here: an archive without it cannot prove its version and commit, and the release workflow would reject it. Run 'dotnet run --project tools/ReleaseManifest -- create --dir &lt;stage&gt; --version &lt;version&gt;' by hand to see the tool's error." />
+  </Target>
+
+  <!-- Exercises the manifest step without a game install: stub stage in, real tool, guard on the result. -->
+  <Target Name="TestReleaseManifest">
+    <PropertyGroup>
+      <TestStageDir>$(BaseIntermediateOutputPath)manifest-test</TestStageDir>
+      <TestManifestPath>$(TestStageDir)/release-manifest.json</TestManifestPath>
+    </PropertyGroup>
+    <RemoveDir Directories="$(TestStageDir)" />
+    <MakeDir Directories="$(TestStageDir)\BepInEx\plugins" />
+    <WriteLinesToFile File="$(TestStageDir)\BepInEx\plugins\BirdsHunterOffline.dll"
+                      Lines="stub plugin for the release manifest test"
+                      Overwrite="true" />
+    <WriteLinesToFile File="$(TestStageDir)\doorstop_config.ini"
+                      Lines="enabled=true"
+                      Overwrite="true" />
+
+    <MSBuild Projects="$(MSBuildProjectFullPath)"
+             Targets="WriteReleaseManifest"
+             Properties="StageDir=$(TestStageDir);ManifestPath=$(TestManifestPath);Version=$(Version)" />
+
+    <Error Condition="!Exists('$(TestManifestPath)')"
+           Text="The test stage did not produce $(TestManifestPath)." />
+    <Message Importance="High" Text="Release manifest test passed: $(TestManifestPath)" />
   </Target>
 
 </Project>

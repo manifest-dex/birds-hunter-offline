@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace BirdsHunterInstaller;
 
@@ -46,6 +48,20 @@ public static class ModInstaller
             await client.DownloadAsync(asset, zipPath, bar, ct);
         }
 
+        // The archive's own manifest ties its bytes to a version and commit; a release whose archive
+        // belongs to another build is refused instead of installed.
+        var (manifest, manifestError) = ReleaseManifest.Check(zipPath, release.Tag);
+        if (manifestError != null)
+        {
+            try { File.Delete(zipPath); } catch (IOException) { }
+            throw new ReleaseException(
+                $"The {asset.Name} in {release.Tag} does not match its release manifest: {manifestError} Nothing was installed.");
+        }
+        if (manifest != null)
+            log($"archive manifest: {manifest.Version} from commit {ShortCommit(manifest.Commit)}, {manifest.Files.Count} files hashed");
+        else
+            log("archive carries no release manifest; relying on the published digest");
+
         var result = Extract(gameDir, zipPath, release.Tag, state, log);
         try { File.Delete(zipPath); } catch (IOException) { }
         return result;
@@ -69,6 +85,12 @@ public static class ModInstaller
 
         using var remote = await RemoteZip.TryOpenAsync(client.Http, asset.Url, ct);
         if (remote == null) return null;
+
+        // A mod-only release may be built for another version than the one this archive claims; fall back
+        // to a full download so the normal manifest check reports why.
+        var (manifest, _) = await ReadManifestAsync(remote, ct);
+        if (manifest != null && manifest.Version.Length > 0 && !ReleaseManifest.VersionsEqual(manifest.Version, tag))
+            return null;
 
         var gameRoot = Path.GetFullPath(gameDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var all = new List<string>();
@@ -99,6 +121,16 @@ public static class ModInstaller
             if (!state.Files.Contains(relative, StringComparer.OrdinalIgnoreCase)) stale++;
         }
 
+        // Stage the manifest along with the changed files, so the check below covers everything this update
+        // writes instead of trusting the remote archive's CRC32 alone.
+        var manifestEntry = remote.Entries.FirstOrDefault(e =>
+            ReleaseManifest.NormalizeName(e.Name).Equals(ReleaseManifest.FileName, StringComparison.OrdinalIgnoreCase));
+        if (manifestEntry != null && plan.Count > 0 && !plan.Contains(manifestEntry))
+        {
+            plan.Add(manifestEntry);
+            needed += manifestEntry.CompressedSize;
+        }
+
         if (needed > asset.Size * 0.6) return null;
 
         log(plan.Count == 0
@@ -120,8 +152,14 @@ public static class ModInstaller
                 }
             }
 
-            var result = Extract(gameDir, staging, tag, state, log, all);
-            return result;
+            var (_, manifestError) = ReleaseManifest.Check(staging, tag);
+            if (manifestError != null)
+            {
+                log("Partial update did not match the archive manifest (" + manifestError + "); downloading the full archive");
+                return null;
+            }
+
+            return Extract(gameDir, staging, tag, state, log, all);
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException)
         {
@@ -148,6 +186,10 @@ public static class ModInstaller
         var backupDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "BirdsHunterOffline", "backups", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+
+        // Player progress cannot be recreated by any release, so it is copied before the first write.
+        var savedProgress = Backups.BackupSaves(gameDir, backupDir);
+        if (savedProgress > 0) log($"Backed up {savedProgress} save file(s) before installing");
 
         var files = new List<string>();
         var backedUp = new List<string>();
@@ -219,10 +261,13 @@ public static class ModInstaller
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        if (!string.Equals(state.InstalledTag, tag, StringComparison.OrdinalIgnoreCase))
+            state.PreviousTag = state.InstalledTag;
+
         state.GamePath = gameDir;
         state.InstalledTag = tag;
         state.InstalledAt = DateTime.UtcNow.ToString("u");
-        state.BackupDir = backedUp.Count > 0 ? backupDir : state.BackupDir;
+        state.BackupDir = backedUp.Count > 0 || savedProgress > 0 ? backupDir : state.BackupDir;
         state.Files = manifest.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         state.BackedUpFiles = state.BackedUpFiles
             .Concat(backedUp)
@@ -298,8 +343,106 @@ public static class ModInstaller
         }
 
         AppState.Delete();
+        AppState.DeleteMirror(gameDir);
         log($"removed {checksum} file(s)");
     }
+
+    /// <summary>
+    /// Compares the installed files with the release archive without downloading it, using the same range
+    /// requests the partial update uses. Returns one line per file that is missing or changed.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> VerifyAsync(
+        ReleaseClient client,
+        GameRelease release,
+        string gameDir,
+        AppState state,
+        Action<string> log,
+        CancellationToken ct = default)
+    {
+        var asset = release.ModPackage ?? throw new ReleaseException(
+            $"Release {release.Tag} has no mod archive (.zip) asset.");
+
+        using var remote = await RemoteZip.TryOpenAsync(client.Http, asset.Url, ct)
+            ?? throw new ReleaseException(
+                "This release server does not support the range requests a check needs. Use --repair to reinstall instead.");
+
+        var (manifest, manifestHash) = await ReadManifestAsync(remote, ct);
+        var problems = new List<string>();
+        var shipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in remote.Entries)
+        {
+            var relative = ReleaseManifest.NormalizeName(entry.Name);
+            // The manifest is a real installed file too, but its hash has to come from the archive entry
+            // rather than from its own (necessarily self-excluding) file list.
+            if (relative.Equals(ReleaseManifest.FileName, StringComparison.OrdinalIgnoreCase)) continue;
+            shipped.Add(relative);
+
+            var target = Path.Combine(gameDir, relative.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(target)) { problems.Add(relative + " is missing"); continue; }
+
+            try
+            {
+                if (Crc32.OfFile(target) != entry.Crc32)
+                {
+                    problems.Add(relative + " differs from the release");
+                    continue;
+                }
+                if (manifest != null && manifest.Files.TryGetValue(relative, out var expected) &&
+                    !expected.Equals(ReleaseClient.Sha256(target), StringComparison.OrdinalIgnoreCase))
+                    problems.Add(relative + " does not match the archive manifest");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                problems.Add(relative + " could not be read (" + ex.Message + ")");
+            }
+        }
+
+        if (manifestHash != null)
+        {
+            shipped.Add(ReleaseManifest.FileName);
+            var local = Path.Combine(gameDir, ReleaseManifest.FileName);
+            if (!File.Exists(local))
+            {
+                problems.Add(ReleaseManifest.FileName + " is missing");
+            }
+            else
+            {
+                try
+                {
+                    if (!manifestHash.Equals(ReleaseClient.Sha256(local), StringComparison.OrdinalIgnoreCase))
+                        problems.Add(ReleaseManifest.FileName + " differs from the release");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    problems.Add(ReleaseManifest.FileName + " could not be read (" + ex.Message + ")");
+                }
+            }
+        }
+
+        foreach (var relative in state.Files.Where(f => !shipped.Contains(f)))
+            problems.Add(relative + " is not part of " + release.Tag);
+
+        log($"{shipped.Count} file(s) in {release.Tag}, {problems.Count} problem(s)");
+        return problems;
+    }
+
+    private static async Task<(ReleaseManifest? Manifest, string? Sha256)> ReadManifestAsync(
+        RemoteZip remote, CancellationToken ct)
+    {
+        var entry = remote.Entries.FirstOrDefault(e =>
+            ReleaseManifest.NormalizeName(e.Name).Equals(ReleaseManifest.FileName, StringComparison.OrdinalIgnoreCase));
+        if (entry == null) return (null, null);
+
+        using var buffer = new MemoryStream();
+        await remote.WriteToAsync(entry, buffer, ct);
+        var bytes = buffer.ToArray();
+        return (ReleaseManifest.FromJson(Encoding.UTF8.GetString(bytes)),
+            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+    }
+
+    private static string ShortCommit(string? commit) =>
+        string.IsNullOrWhiteSpace(commit) ? "unknown" : commit.Length <= 12 ? commit : commit[..12];
 
     private static IEnumerable<string> MissingParents(string directory, string root)
     {

@@ -16,16 +16,15 @@ public sealed record GameRelease(string Tag, string Name, string Notes, DateTime
 
     public string TagText => FromCache ? Tag + " (cached)" : Tag;
 
+    /// <summary>The only archive a release may install from; anything else attached to it is ignored.</summary>
+    public const string ModArchiveName = "BirdsHunterOffline.zip";
+    public const string InstallerName = "BirdsHunterInstaller.exe";
+
     public ReleaseAsset? ModPackage =>
-        Assets.FirstOrDefault(a => a.Name.Equals("BirdsHunterOffline.zip", StringComparison.OrdinalIgnoreCase))
-        ?? Assets.FirstOrDefault(a => a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
-            && a.Name.Contains("birdshunteroffline", StringComparison.OrdinalIgnoreCase))
-        ?? Assets.FirstOrDefault(a => a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+        Assets.FirstOrDefault(a => a.Name.Equals(ModArchiveName, StringComparison.OrdinalIgnoreCase));
 
     public ReleaseAsset? Installer =>
-        Assets.FirstOrDefault(a => a.Name.Equals("BirdsHunterInstaller.exe", StringComparison.OrdinalIgnoreCase))
-        ?? Assets.FirstOrDefault(a => a.Name.StartsWith("BirdsHunterInstaller", StringComparison.OrdinalIgnoreCase)
-            && a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+        Assets.FirstOrDefault(a => a.Name.Equals(InstallerName, StringComparison.OrdinalIgnoreCase));
 }
 
 public sealed class ReleaseException : Exception
@@ -84,16 +83,39 @@ internal sealed class ReleaseCache
     }
 }
 
-/// <summary>GitHub releases feed for manifest-dex/birds-hunter-offline.</summary>
+public enum ReleaseChannel
+{
+    /// <summary>Only full releases; prereleases are skipped.</summary>
+    Stable,
+    /// <summary>Prereleases too, so a build can be tried before it becomes latest for everyone.</summary>
+    Beta
+}
+
+/// <summary>GitHub releases feed for manifest-dex/birds-hunter-offline (or whatever repo is configured).</summary>
 public sealed class ReleaseClient : IDisposable
 {
-    public const string Repo = "manifest-dex/birds-hunter-offline";
-    public const string ReleasesPage = "https://github.com/" + Repo + "/releases/latest";
+    public const string DefaultRepo = "manifest-dex/birds-hunter-offline";
+    private const string DefaultApiBase = "https://api.github.com";
 
+    public string Repo { get; }
+    public ReleaseChannel Channel { get; }
+    public string ReleasesPage => "https://github.com/" + Repo + "/releases";
+
+    /// <summary>BIRDSHUNTER_REPO lets a fork or a test point every lookup somewhere else.</summary>
+    public static string RepoFromEnvironment()
+    {
+        var value = Environment.GetEnvironmentVariable("BIRDSHUNTER_REPO");
+        return string.IsNullOrWhiteSpace(value) ? DefaultRepo : value.Trim();
+    }
+
+    private readonly string _apiBase;
     private readonly HttpClient _http;
 
-    public ReleaseClient()
+    public ReleaseClient(string? repo = null, string? apiBase = null, ReleaseChannel channel = ReleaseChannel.Stable)
     {
+        Repo = string.IsNullOrWhiteSpace(repo) ? DefaultRepo : repo.Trim();
+        _apiBase = (string.IsNullOrWhiteSpace(apiBase) ? DefaultApiBase : apiBase.TrimEnd('/'));
+        Channel = channel;
         _http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All })
         {
             Timeout = TimeSpan.FromMinutes(10)
@@ -107,7 +129,7 @@ public sealed class ReleaseClient : IDisposable
 
     public async Task<GameRelease> GetLatestAsync(CancellationToken ct = default)
     {
-        var url = $"https://api.github.com/repos/{Repo}/releases?per_page=20";
+        var url = $"{_apiBase}/repos/{Repo}/releases?per_page=20";
         var cache = ReleaseCache.Load();
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -121,7 +143,7 @@ public sealed class ReleaseClient : IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            if (cache != null) return Cached(cache, "GitHub is unreachable; showing the last saved answer.");
+            if (cache != null) return Cached(cache, "GitHub is unreachable; showing the last saved answer.", Channel);
             throw new ReleaseException($"Could not reach GitHub releases: {Detail(ex)}");
         }
 
@@ -130,29 +152,76 @@ public sealed class ReleaseClient : IDisposable
             var body = await response.Content.ReadAsStringAsync(ct);
 
             if (response.StatusCode == HttpStatusCode.NotModified && cache != null)
-                return Cached(cache, "GitHub confirmed the saved answer is still current.");
+                return Cached(cache, "GitHub confirmed the saved answer is still current.", Channel);
 
             if (!response.IsSuccessStatusCode)
             {
                 if (cache != null && IsRateLimited(response))
-                    return Cached(cache, "GitHub API rate limit reached; showing the last saved answer.");
+                    return Cached(cache, "GitHub API rate limit reached; showing the last saved answer.", Channel);
                 throw new ReleaseException(DescribeFailure(response, body));
             }
 
-            var release = ParseLatest(body);
+            var release = ParseLatest(body, Channel);
             ReleaseCache.Save(response.Headers.ETag?.Tag, body);
             return release;
         }
     }
 
+    /// <summary>
+    /// One specific release, so a pinned install, a repair or a rollback does not depend on what is latest.
+    /// Accepts a tag with or without its leading v.
+    /// </summary>
+    public async Task<GameRelease> GetReleaseAsync(string tag, CancellationToken ct = default)
+    {
+        var value = tag.Trim();
+        if (value.Length == 0) throw new ReleaseException("A release tag is required.");
+
+        foreach (var candidate in Candidates(value))
+        {
+            var url = $"{_apiBase}/repos/{Repo}/releases/tags/{Uri.EscapeDataString(candidate)}";
+            HttpResponseMessage response;
+            try
+            {
+                response = await _http.GetAsync(url, ct);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                throw new ReleaseException($"Could not reach GitHub releases: {Detail(ex)}");
+            }
+
+            using (response)
+            {
+                var body = await response.Content.ReadAsStringAsync(ct);
+                if (response.StatusCode == HttpStatusCode.NotFound) continue;
+                if (!response.IsSuccessStatusCode) throw new ReleaseException(DescribeFailure(response, body));
+
+                if (JsonNode.Parse(body) is not JsonObject node)
+                    throw new ReleaseException("Unexpected response from GitHub.");
+                if (node["draft"]?.GetValue<bool>() == true)
+                    throw new ReleaseException($"Release {candidate} is still a draft.");
+                return Parse(node);
+            }
+        }
+
+        throw new ReleaseException(
+            $"Release {value} was not found in {Repo}. Check the tag, or run --check to see the latest release.");
+    }
+
+    private static IEnumerable<string> Candidates(string tag)
+    {
+        yield return tag;
+        if (tag.StartsWith("v", StringComparison.OrdinalIgnoreCase)) yield break;
+        yield return "v" + tag;
+    }
+
     private static bool IsRateLimited(HttpResponseMessage response) =>
         response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests;
 
-    private static GameRelease Cached(ReleaseCache cache, string? reason)
+    private static GameRelease Cached(ReleaseCache cache, string? reason, ReleaseChannel channel)
     {
         try
         {
-            return ParseLatest(cache.Body) with { FromCache = true, CacheNote = reason };
+            return ParseLatest(cache.Body, channel) with { FromCache = true, CacheNote = reason };
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NullReferenceException)
         {
@@ -161,7 +230,7 @@ public sealed class ReleaseClient : IDisposable
         }
     }
 
-    private static GameRelease ParseLatest(string body)
+    private static GameRelease ParseLatest(string body, ReleaseChannel channel)
     {
         if (JsonNode.Parse(body) is not JsonArray releases)
             throw new ReleaseException("Unexpected response from GitHub.");
@@ -169,10 +238,10 @@ public sealed class ReleaseClient : IDisposable
         {
             if (node is null) continue;
             if (node["draft"]?.GetValue<bool>() == true) continue;
-            if (node["prerelease"]?.GetValue<bool>() == true) continue;
+            if (channel == ReleaseChannel.Stable && node["prerelease"]?.GetValue<bool>() == true) continue;
             return Parse(node);
         }
-        throw new ReleaseException("No published release found for " + Repo + ".");
+        throw new ReleaseException("No published release found for " + DefaultRepo + ".");
     }
 
     private static GameRelease Parse(JsonNode node)
@@ -264,7 +333,7 @@ public sealed class ReleaseClient : IDisposable
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
 
-    private static string? NormalizeDigest(string? digest)
+    internal static string? NormalizeDigest(string? digest)
     {
         if (string.IsNullOrWhiteSpace(digest)) return null;
         var value = digest.Trim();

@@ -8,6 +8,14 @@ on:
       tag:
         description: Release tag to attach the installer to
         required: true
+      dry_run:
+        description: Build, check and print the notes without uploading or editing the release
+        type: boolean
+        default: false
+      mark_latest:
+        description: Mark the release as latest after updating it
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -15,6 +23,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      DRY_RUN: ${{ github.event.inputs.dry_run }}
+      MARK_LATEST: ${{ github.event.inputs.mark_latest || 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,32 +47,57 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
 
-      - name: Check the tag matches the installer version
+      - name: Check the sources agree with the tag
         shell: pwsh
         run: |
-          [xml] $project = Get-Content installer/BirdsHunterInstaller.csproj
-          $declared = @($project.Project.PropertyGroup.Version | Where-Object { $_ }) | Select-Object -First 1
-          if (-not $declared) { throw "installer/BirdsHunterInstaller.csproj has no <Version>" }
-          $declared = $declared.Trim()
-          $tagVersion = "${{ steps.version.outputs.version }}"
-          if ($declared -ne $tagVersion) {
-            throw "tag ${{ steps.version.outputs.tag }} is $tagVersion but the installer source says $declared. Bump <Version> in installer/BirdsHunterInstaller.csproj or fix the tag."
-          }
-          Write-Host "tag and source agree on $declared"
+          [xml] $mod = Get-Content BirdsHunterOffline.csproj
+          $modVersion = @($mod.Project.PropertyGroup.Version | Where-Object { $_ }) | Select-Object -First 1
+          if (-not $modVersion) { throw "BirdsHunterOffline.csproj has no <Version>" }
+          $modVersion = $modVersion.Trim()
 
-      - name: Require the mod archive in this release
+          [xml] $installer = Get-Content installer/BirdsHunterInstaller.csproj
+          $installerVersion = @($installer.Project.PropertyGroup.Version | Where-Object { $_ }) | Select-Object -First 1
+          if (-not $installerVersion) { throw "installer/BirdsHunterInstaller.csproj has no <Version>" }
+          $installerVersion = $installerVersion.Trim()
+
+          $tag = "${{ steps.version.outputs.tag }}"
+          $tagVersion = "${{ steps.version.outputs.version }}"
+          if ($modVersion -ne $tagVersion) {
+            throw "tag $tag is $tagVersion but the mod source says $modVersion. Bump <Version> in BirdsHunterOffline.csproj or fix the tag."
+          }
+          if ([version]$installerVersion -gt [version]$tagVersion) {
+            throw "the installer source is $installerVersion, newer than tag $tag. Release the installer under its own tag instead."
+          }
+          if ([version]$installerVersion -lt [version]$tagVersion) {
+            Write-Host "mod-only release: the installer stays $installerVersion and clients skip the identical download"
+          } else {
+            Write-Host "tag, mod and installer all say $tagVersion"
+          }
+
+      - name: Require the mod archive and check its manifest
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # One release per version: the mod archive and the installer are attached to the same release,
-          # so refuse to build an installer that would leave the release unusable without the mod.
+          # One release per version: the archive and the installer are attached to the same release, so the
+          # release is refused when the archive is missing or does not belong to this tag.
           $tag = "${{ steps.version.outputs.tag }}"
+          $version = "${{ steps.version.outputs.version }}"
           $release = gh release view $tag --json assets | ConvertFrom-Json
-          if (-not ($release.assets | Where-Object { $_.name -like '*.zip' })) {
-            throw "Release $tag has no mod archive (.zip). Upload BirdsHunterOffline.zip to $tag first; the installer is added to that same release."
+          $archive = $release.assets | Where-Object { $_.name -eq 'BirdsHunterOffline.zip' } | Select-Object -First 1
+          if (-not $archive) {
+            throw "Release $tag has no BirdsHunterOffline.zip. Build it from this tag (dotnet build -c Release -p:GamePath=...) and upload it before publishing; the installer is added to that same release."
           }
-          Write-Host "$tag already carries the mod archive; attaching the installer to the same release"
+
+          $dir = Join-Path $env:RUNNER_TEMP 'release-assets'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          gh release download $tag --pattern BirdsHunterOffline.zip --dir $dir --clobber
+
+          $commit = (git rev-parse "$tag^{commit}").Trim()
+          dotnet run --project tools/ReleaseManifest/ReleaseManifest.csproj -c Release -- check --zip "$dir/BirdsHunterOffline.zip" --version $version --commit $commit
+          if ($LASTEXITCODE -ne 0) {
+            throw "BirdsHunterOffline.zip does not match $tag. Rebuild the archive from this tag so it carries a release-manifest.json for $version (commit $($commit.Substring(0, 12))), then replace the asset."
+          }
 
       - name: Detection checks
         run: dotnet run --project installer/tests -c Release
@@ -73,23 +109,63 @@ jobs:
           -p:PublishSingleFile=true -p:PublishTrimmed=true
           -o out
 
-      - name: Upload to release
+      - name: Sign the installer (optional)
+        shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ steps.version.outputs.tag }}" out/BirdsHunterInstaller.exe --clobber
+          SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+        run: |
+          if (-not $env:SIGN_PFX_BASE64) {
+            Write-Host "No signing certificate configured (WINDOWS_SIGN_PFX_BASE64); the installer stays unsigned."
+            exit 0
+          }
 
-      - name: Write release notes with checksums
+          $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe was not found in the Windows SDK" }
+
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:SIGN_PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 out/BirdsHunterInstaller.exe
+          if ($LASTEXITCODE -ne 0) { throw "signing the installer failed" }
+          & $signtool.FullName verify /pa /v out/BirdsHunterInstaller.exe
+          if ($LASTEXITCODE -ne 0) { throw "the signed installer did not verify" }
+
+          Remove-Item $pfx -Force
+          Write-Host "installer signed and verified"
+
+      - name: Write the checksum sidecar
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash out/BirdsHunterInstaller.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  BirdsHunterInstaller.exe" | Set-Content out/BirdsHunterInstaller.exe.sha256 -Encoding ascii
+          Write-Host "sha256 $hash"
+
+      - name: Upload the installer
+        if: ${{ env.DRY_RUN != 'true' }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ steps.version.outputs.tag }}"
+          gh release upload $tag out/BirdsHunterInstaller.exe out/BirdsHunterInstaller.exe.sha256 --clobber
+          if ($LASTEXITCODE -ne 0) { throw "uploading the installer failed" }
+
+      - name: Write release notes with checksums
+        id: notes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          $version = "${{ steps.version.outputs.version }}"
           $exe = "out/BirdsHunterInstaller.exe"
           $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           $exeSize = [math]::Round((Get-Item $exe).Length / 1MB, 1)
 
           $release = gh release view $tag --json assets | ConvertFrom-Json
-          $zipAsset = $release.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
+          $zipAsset = $release.assets | Where-Object { $_.name -eq 'BirdsHunterOffline.zip' } | Select-Object -First 1
+          $commit = (git rev-parse "$tag^{commit}").Trim()
 
           # Find the previous release through the GitHub API rather than local tags, so the note range
           # survives deleted tags. Only tags that exist locally are used (fetch-depth: 0 fetches them),
@@ -138,18 +214,47 @@ jobs:
           }
           $lines += @(
             "",
+            "## Provenance",
+            "",
+            "``BirdsHunterOffline.zip`` carries a ``release-manifest.json``: version $version, commit ``$commit``,",
+            "and the SHA-256 of every file it holds. This workflow checked the archive against that manifest",
+            "before attaching the installer, so the download cannot be a build from another commit or version.",
+            "",
             "## Verify a manual download",
             "",
             '```powershell',
-            "Get-FileHash .\BirdsHunterInstaller.exe -Algorithm SHA256",
+            "Get-FileHash .\\BirdsHunterInstaller.exe -Algorithm SHA256",
+            "Get-FileHash .\\BirdsHunterOffline.zip -Algorithm SHA256",
             '```',
             "",
-            "The hash must match the table above. The installer verifies the SHA-256 GitHub publishes for every",
-            "asset it downloads and keeps a copy of each file it overwrites in ``%LOCALAPPDATA%\BirdsHunterOffline\backups``."
+            "The hashes must match the table above. The installer verifies the SHA-256 GitHub publishes for every",
+            "asset it downloads, checks the archive manifest before writing anything, and keeps a copy of each file",
+            "it overwrites plus your saved progress in ``%LOCALAPPDATA%\BirdsHunterOffline\backups``."
           )
 
           $notes = Join-Path $env:RUNNER_TEMP "release-notes.md"
           $lines | Set-Content -Path $notes -Encoding utf8
-          # Keep the release titled after its tag: one release per version, no separate "- Installer" releases.
-          gh release edit $tag --title $tag --notes-file $notes --latest
+          "path=$notes" >> $env:GITHUB_OUTPUT
           Write-Host "notes written for $tag"
+
+      - name: Print the notes (dry run)
+        if: ${{ env.DRY_RUN == 'true' }}
+        shell: pwsh
+        run: |
+          Write-Host "dry run: nothing was uploaded and the release was not edited"
+          Get-Content "${{ steps.notes.outputs.path }}"
+
+      - name: Publish the notes and title
+        if: ${{ env.DRY_RUN != 'true' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          # Keep the release titled after its tag: one release per version, no separate "- Installer" releases.
+          $arguments = @('release', 'edit', $tag, '--title', $tag, '--notes-file', "${{ steps.notes.outputs.path }}")
+          # Holding a release is deliberate: mark_latest=false leaves Latest where it was.
+          if ($env:MARK_LATEST -ne 'false') { $arguments += '--latest' }
+          gh @arguments
+          if ($LASTEXITCODE -ne 0) { throw "editing the release failed" }
+          Write-Host "notes written for $tag (latest=$env:MARK_LATEST)"
