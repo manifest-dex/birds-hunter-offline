@@ -44,11 +44,12 @@ Package it as the release does: rename the exe to `Birds Hunter Offline Installe
 | Piece | What it is |
 | --- | --- |
 | `tauri/frontend/index.html` | The whole UI: inline CSS/JS, no bundler |
-| `tauri/src-tauri/src/main.rs` | Tauri commands: `check_webview2`, `run_installer`, `pick_folder` |
+| `tauri/src-tauri/src/main.rs` | Tauri commands: `check_webview2`, `run_installer`, `pick_folder`; streams `installer-output` events |
 | `tauri/src-tauri/installer/BirdsHunterInstaller.exe` | Engine, spawned with `CREATE_NO_WINDOW` |
 
-`main.rs` runs the engine as a subprocess and returns its stdout to the page, which is why there is no console
-window and why the engine must sit in `installer\` next to the GUI exe.
+`main.rs` runs the engine without opening a console window and streams its output into the activity panel while
+the command is running. The engine must sit in `installer\` next to the GUI exe. The window keeps all actions
+visible at once; only the activity history scrolls when it grows beyond the panel.
 
 ## Things that break the build or the app
 

@@ -13,11 +13,11 @@
     "windows": [
       {
         "title": "Birds Hunter Offline Installer",
-        "width": 520,
-        "height": 460,
-        "resizable": false,
-        "minWidth": 520,
-        "minHeight": 460,
+        "width": 800,
+        "height": 620,
+        "resizable": true,
+        "minWidth": 620,
+        "minHeight": 520,
         "center": true
       }
     ],

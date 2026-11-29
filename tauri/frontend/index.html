@@ -1,220 +1,345 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Birds Hunter Offline Installer</title>
+  <meta name="color-scheme" content="dark">
+  <title>Birds Hunter Offline</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: #1e1e1e;
-      color: #e0e0e0;
-      min-height: 100vh;
-      padding: 16px;
+    :root {
+      font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
+      color: #e8edf4;
+      background: #0c1118;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      --panel: #131b25;
+      --panel-raised: #192432;
+      --line: #263445;
+      --muted: #8e9bad;
+      --cyan: #65d5e8;
+      --green: #75d6a0;
+      --amber: #f4c779;
+      --red: #ff7c83;
     }
-    .container { max-width: 480px; margin: 0 auto; }
-    h1 { font-size: 1.1rem; font-weight: 600; color: #4fc3f7; margin-bottom: 12px; }
-    .status {
-      background: #2d2d2d;
-      border: 1px solid #3d3d3d;
-      border-radius: 6px;
-      padding: 12px;
-      margin-bottom: 16px;
-      font-family: monospace;
-      font-size: 0.8rem;
-      line-height: 1.6;
-      white-space: pre-wrap;
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; }
+    body { margin: 0; padding: 18px; }
+    button { font: inherit; }
+    .app {
+      width: min(100%, 940px);
+      height: 100%;
+      margin: 0 auto;
+      display: grid;
+      grid-template-rows: auto auto auto minmax(88px, 1fr);
+      gap: 12px;
     }
-    .status .label { color: #888; }
-    .status .value { color: #fff; }
-    .status .ok { color: #66bb6a; }
-    .status .warn { color: #ffb74d; }
-    .status .err { color: #ef5350; }
-    .btn-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .topbar { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .brand-mark {
+      width: 38px; height: 38px; flex: 0 0 38px;
+      display: grid; place-items: center;
+      border: 1px solid #2d5262; border-radius: 12px;
+      color: var(--cyan); background: #142733;
+      font-size: 17px; font-weight: 800; letter-spacing: -.08em;
+    }
+    .brand-copy { min-width: 0; }
+    h1 { font-size: 16px; line-height: 1.2; letter-spacing: .01em; font-weight: 680; }
+    .subtitle { margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .live-pill {
+      margin-left: auto; display: flex; align-items: center; gap: 7px;
+      color: #a9b8c8; font-size: 11px; white-space: nowrap;
+    }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px #75d6a055; }
+    .live-pill.busy .live-dot { background: var(--amber); box-shadow: 0 0 12px #f4c77966; animation: pulse 1s infinite alternate; }
+    @keyframes pulse { to { opacity: .35; } }
+    .status-card, .actions-card, .log-card {
+      border: 1px solid var(--line); border-radius: 13px; background: var(--panel);
+    }
+    .status-card { min-height: 76px; padding: 12px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; align-content: center; }
+    .status-item { min-width: 0; display: flex; gap: 8px; align-items: baseline; }
+    .status-label { flex: 0 0 auto; color: var(--muted); font-size: 11px; }
+    .status-value { min-width: 0; overflow: hidden; color: #e8edf4; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+    .status-value.ok { color: var(--green); }
+    .status-value.warn { color: var(--amber); }
+    .status-value.err { color: var(--red); }
+    .actions-card { padding: 12px; }
+    .section-heading { display: flex; align-items: center; justify-content: space-between; margin: 0 1px 9px; }
+    .section-heading h2 { color: #cbd5e1; font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; }
+    .section-heading span { color: var(--muted); font-size: 10px; }
+    .button-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
     button {
-      background: #2d2d2d;
-      border: 1px solid #3d3d3d;
-      color: #e0e0e0;
-      padding: 10px 12px;
-      border-radius: 6px;
-      font-size: 0.85rem;
-      cursor: pointer;
-      transition: all 0.15s;
+      min-width: 0; min-height: 39px; padding: 8px 10px;
+      border: 1px solid #304055; border-radius: 9px;
+      color: #dce5ef; background: var(--panel-raised);
+      font-size: 12px; font-weight: 560; cursor: pointer;
+      transition: border-color .14s ease, background .14s ease, transform .14s ease;
     }
-    button:hover:not(:disabled) { background: #3d3d3d; border-color: #4fc3f7; }
-    button:active:not(:disabled) { background: #4fc3f7; color: #1e1e1e; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.primary { background: #1565c0; border-color: #1976d2; }
-    button.primary:hover:not(:disabled) { background: #1976d2; }
-    button.danger { background: #c62828; border-color: #d32f2f; }
-    button.danger:hover:not(:disabled) { background: #d32f2f; }
-    .log-area {
-      background: #121212;
-      border: 1px solid #333;
-      border-radius: 6px;
-      padding: 10px;
-      margin-top: 16px;
-      font-family: monospace;
-      font-size: 0.75rem;
-      max-height: 160px;
-      overflow-y: auto;
-      line-height: 1.5;
-    }
-    .log-line { margin: 2px 0; }
-    .log-line.ok { color: #66bb6a; }
-    .log-line.warn { color: #ffb74d; }
-    .log-line.err { color: #ef5350; }
-    .log-line.dim { color: #888; }
-    .spinner {
-      display: inline-block;
-      width: 12px; height: 12px;
-      border: 2px solid #3d3d3d;
-      border-top-color: #4fc3f7;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-      margin-right: 8px;
-      vertical-align: middle;
-    }
+    button:hover:not(:disabled) { border-color: #4a7188; background: #202f3e; }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+    button:disabled { cursor: wait; opacity: .56; }
+    button.primary { border-color: #287e94; color: #eaffff; background: #17677b; }
+    button.primary:hover:not(:disabled) { border-color: #53bfd1; background: #1b7b91; }
+    button.danger { color: #ffc4c7; border-color: #55343d; background: #2a1c25; }
+    button.danger:hover:not(:disabled) { border-color: #a44c5d; background: #3b202b; }
+    .button-label { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+    .spinner { width: 12px; height: 12px; border: 2px solid #ffffff45; border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
     .hidden { display: none !important; }
+    .log-card { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .log-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+    .log-head h2 { color: #cbd5e1; font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; }
+    .log-head span { color: var(--muted); font-size: 10px; }
+    .log-area { min-height: 0; overflow: auto; padding: 8px 12px 10px; font: 11px/1.55 Consolas, "Cascadia Mono", monospace; scrollbar-color: #394a5c transparent; }
+    .log-line { margin: 1px 0; overflow-wrap: anywhere; color: #aebdce; }
+    .log-line.ok { color: var(--green); }
+    .log-line.warn { color: var(--amber); }
+    .log-line.err { color: var(--red); }
+    .log-line.dim { color: #7f91a5; }
     .notice {
-      background: #2d2d2d;
-      border: 1px solid #4a4a2a;
-      border-radius: 6px;
-      padding: 12px;
-      margin-bottom: 16px;
-      color: #ffb74d;
-      font-size: 0.8rem;
-      line-height: 1.6;
+      position: fixed; z-index: 2; inset: auto 18px 18px 18px;
+      padding: 14px 16px; border: 1px solid #6b5935; border-radius: 12px;
+      background: #211e19; color: var(--amber); font-size: 12px; line-height: 1.55;
+      box-shadow: 0 12px 40px #0009;
     }
-    .notice a { color: #4fc3f7; }
+    .notice a { color: var(--cyan); }
+    @media (max-width: 680px) {
+      body { padding: 12px; }
+      .app { gap: 9px; grid-template-rows: auto auto auto minmax(76px, 1fr); }
+      .status-card { padding: 10px; gap: 8px 10px; }
+      .button-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+      button { min-height: 35px; padding: 6px 7px; font-size: 11px; }
+      .actions-card { padding: 10px; }
+    }
+    @media (max-height: 540px) {
+      body { padding-block: 9px; }
+      .app { gap: 7px; grid-template-rows: auto auto auto minmax(56px, 1fr); }
+      .status-card { min-height: 62px; padding-block: 8px; }
+      .actions-card { padding-block: 8px; }
+      .button-grid { gap: 5px; }
+      button { min-height: 32px; padding-block: 5px; }
+      .section-heading { margin-bottom: 6px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
   </style>
 </head>
 <body>
-  <div class="container">
-    <h1>Birds Hunter Offline Installer</h1>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand-mark" aria-hidden="true">BH</div>
+      <div class="brand-copy">
+        <h1>Birds Hunter Offline</h1>
+        <div class="subtitle">Mod installer and game health</div>
+      </div>
+      <div class="live-pill" id="activity"><span class="live-dot"></span><span id="activityText">Starting up</span></div>
+    </header>
 
-    <div class="notice hidden" id="webviewNotice">
-      <strong>WebView2 Runtime required</strong><br><br>
-      This installer needs the Microsoft WebView2 Runtime.<br>
-      Windows 10 1809 and later include it automatically.<br><br>
-      <a href="https://aka.ms/getwebview2runtime" target="_blank" rel="noopener">https://aka.ms/getwebview2runtime</a>
-    </div>
+    <section class="status-card" id="status" aria-label="Installation status" aria-live="polite">
+      <div class="status-item"><span class="status-label">Game</span><span class="status-value">Checking...</span></div>
+      <div class="status-item"><span class="status-label">Mod</span><span class="status-value">Checking...</span></div>
+      <div class="status-item"><span class="status-label">Latest</span><span class="status-value">Checking...</span></div>
+      <div class="status-item"><span class="status-label">Channel</span><span class="status-value">Stable</span></div>
+    </section>
 
-    <div class="status" id="status"><span class="label">Initializing…</span></div>
+    <section class="actions-card" aria-labelledby="actionsTitle">
+      <div class="section-heading"><h2 id="actionsTitle">Actions</h2><span>All controls stay in view</span></div>
+      <div class="button-grid">
+        <button id="btnInstall" class="primary" disabled><span class="button-label"><span class="spinner hidden"></span><span>Install / Update</span></span></button>
+        <button id="btnCheck" disabled><span class="button-label"><span class="spinner hidden"></span><span>Check Updates</span></span></button>
+        <button id="btnFolder" disabled><span class="button-label"><span class="spinner hidden"></span><span>Change Folder</span></span></button>
+        <button id="btnVerify" disabled><span class="button-label"><span class="spinner hidden"></span><span>Verify Files</span></span></button>
+        <button id="btnRepair" disabled><span class="button-label"><span class="spinner hidden"></span><span>Repair Install</span></span></button>
+        <button id="btnRollback" disabled><span class="button-label"><span class="spinner hidden"></span><span>Roll Back</span></span></button>
+        <button id="btnBackups" disabled><span class="button-label"><span class="spinner hidden"></span><span>View Backups</span></span></button>
+        <button id="btnChannel" disabled><span class="button-label"><span class="spinner hidden"></span><span>Switch to Beta</span></span></button>
+        <button id="btnUninstall" class="danger" disabled><span class="button-label"><span class="spinner hidden"></span><span>Uninstall Mod</span></span></button>
+      </div>
+    </section>
 
-    <div class="btn-grid">
-      <button id="btnInstall" class="primary" disabled><span class="spinner hidden"></span> Install / Update</button>
-      <button id="btnCheck" disabled><span class="spinner hidden"></span> Check Updates</button>
-      <button id="btnFolder" disabled><span class="spinner hidden"></span> Change Folder</button>
-      <button id="btnUninstall" class="danger" disabled><span class="spinner hidden"></span> Uninstall</button>
-      <button id="btnVerify" disabled><span class="spinner hidden"></span> Verify</button>
-      <button id="btnBackups" disabled><span class="spinner hidden"></span> Backups</button>
-      <button id="btnRepair" disabled><span class="spinner hidden"></span> Repair</button>
-      <button id="btnRollback" disabled><span class="spinner hidden"></span> Rollback</button>
-      <button id="btnChannel" disabled><span class="spinner hidden"></span> Channel</button>
-    </div>
+    <section class="log-card" aria-labelledby="logTitle">
+      <div class="log-head"><h2 id="logTitle">Activity</h2><span id="logHint">Ready</span></div>
+      <div class="log-area" id="logArea" role="log" aria-live="polite"></div>
+    </section>
+  </main>
 
-    <div class="log-area" id="logArea"></div>
-  </div>
+  <aside class="notice hidden" id="webviewNotice">
+    <strong>WebView2 Runtime is required.</strong> Install it, then restart this app.
+    <a href="https://aka.ms/getwebview2runtime" target="_blank" rel="noopener">Get WebView2</a>
+  </aside>
 
   <script>
+    'use strict';
     const invoke = window.__TAURI__.core.invoke;
-
     const $ = (id) => document.getElementById(id);
-    const log = (msg, cls = '') => {
-      const div = document.createElement('div');
-      div.className = `log-line ${cls}`;
-      div.textContent = msg;
+    const buttonIds = ['btnInstall', 'btnCheck', 'btnFolder', 'btnVerify', 'btnRepair', 'btnRollback', 'btnBackups', 'btnChannel', 'btnUninstall'];
+    let busy = false;
+    let currentChannel = 'stable';
+    let selectedPath = localStorage.getItem('birdsHunterGamePath') || '';
+
+    function log(message, kind = '') {
       const area = $('logArea');
-      area.appendChild(div);
+      const line = document.createElement('div');
+      line.className = `log-line ${kind}`;
+      line.textContent = String(message);
+      area.appendChild(line);
+      while (area.children.length > 200) area.firstChild.remove();
       area.scrollTop = area.scrollHeight;
-    };
-    const buttons = ['btnInstall', 'btnCheck', 'btnFolder', 'btnUninstall', 'btnVerify', 'btnBackups', 'btnRepair', 'btnRollback', 'btnChannel'];
-    const enableButtons = (on) => buttons.forEach((id) => { $(id).disabled = !on; });
-    const setBusy = (btn, busy) => {
-      btn.disabled = busy;
-      btn.querySelector('.spinner')?.classList.toggle('hidden', !busy);
-    };
-
-    function renderStatus(text) {
-      $('status').innerHTML = text
-        .split('\n')
-        .filter((line) => line.trim())
-        .map((line) => {
-          const idx = line.indexOf(':');
-          if (idx < 0) return `<div><span class="label">${line}</span></div>`;
-          const label = line.slice(0, idx).trim();
-          const value = line.slice(idx + 1).trim();
-          let cls = '';
-          if (/up to date|ok|installed/i.test(value)) cls = 'ok';
-          else if (/none|unknown|available/i.test(value)) cls = 'warn';
-          else if (/error|not found|failed/i.test(value)) cls = 'err';
-          return `<div><span class="label">${label}:</span> <span class="value ${cls}">${value}</span></div>`;
-        })
-        .join('');
     }
 
-    async function run(args) {
-      return invoke('run_installer', { args });
+    function classify(value) {
+      if (/up to date|\bok\b|installed|intact/i.test(value)) return 'ok';
+      if (/none|unknown|available|not found|unavailable/i.test(value)) return 'warn';
+      if (/error|failed|missing|differ/i.test(value)) return 'err';
+      return '';
     }
 
-    async function init() {
-      try {
-        if (!(await invoke('check_webview2'))) {
-          $('webviewNotice').classList.remove('hidden');
-        }
-        renderStatus(await run(['check']));
-        enableButtons(true);
-      } catch (err) {
-        $('status').innerHTML = `<span class="err">${err}</span>`;
-        log(String(err), 'err');
+    function renderStatus(text, game = '') {
+      const status = $('status');
+      status.replaceChildren();
+      const lines = String(text).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      const valueAfter = (label) => lines.find((line) => new RegExp(`^${label}\\s+`, 'i').test(line))?.replace(new RegExp(`^${label}\\s+`, 'i'), '') ?? '';
+      const latestMod = valueAfter('latest mod');
+      const installed = valueAfter('installed');
+      const channel = valueAfter('channel');
+      if (/^(stable|beta)$/i.test(channel)) currentChannel = channel.toLowerCase();
+      const nextChannel = currentChannel === 'stable' ? 'Beta' : 'Stable';
+      $('btnChannel').querySelector('.button-label span:last-child').textContent = `Switch to ${nextChannel}`;
+      const rows = [
+        ['Game', game || 'Not detected'],
+        ['Mod', installed || 'Not installed'],
+        ['Latest', latestMod || 'Not checked'],
+        ['Channel', currentChannel[0].toUpperCase() + currentChannel.slice(1)]
+      ];
+      for (const [label, value] of rows) {
+        const item = document.createElement('div');
+        item.className = 'status-item';
+        const key = document.createElement('span');
+        key.className = 'status-label';
+        key.textContent = label;
+        const val = document.createElement('span');
+        val.className = `status-value ${classify(value)}`;
+        val.textContent = value;
+        val.title = value;
+        item.append(key, val);
+        status.appendChild(item);
       }
     }
 
-    async function runCmd(btn, args) {
-      setBusy(btn, true);
+    async function run(args, includeSelectedPath = true) {
+      const actualArgs = includeSelectedPath && selectedPath ? ['path', selectedPath, ...args] : args;
+      return invoke('run_installer', { args: actualArgs });
+    }
+
+    async function refreshStatus() {
+      let game = selectedPath;
+      if (!game) {
+        try {
+          const detected = await run(['detect'], false);
+          game = detected.split(/\r?\n/).map((line) => line.trim()).find((line) => /^[A-Za-z]:\\/.test(line)) || '';
+          if (game) {
+            selectedPath = game;
+            localStorage.setItem('birdsHunterGamePath', game);
+          }
+        } catch {
+          game = '';
+        }
+      }
+      renderStatus(await run(['check']), game);
+    }
+
+    function setBusy(value, label = '') {
+      busy = value;
+      $('activity').classList.toggle('busy', value);
+      $('activityText').textContent = label || (value ? 'Working' : 'Ready');
+      $('logHint').textContent = value ? 'Working...' : 'Ready';
+      for (const id of buttonIds) {
+        const button = $(id);
+        button.disabled = value;
+      }
+    }
+    async function runAction(buttonId, args, refresh = false) {
+      if (busy) return;
+      setBusy(true, args[0] === 'check' ? 'Checking' : 'Working');
+      $(buttonId).querySelector('.spinner').classList.remove('hidden');
       log(`> ${args.join(' ')}`, 'dim');
       try {
-        const out = await run(args);
-        log(out || '(no output)', 'ok');
-        if (['check', 'install', 'update', 'verify'].includes(args[0])) {
-          renderStatus(await run(['check']));
+        const output = await run(args);
+        if (!output.trim()) log('Completed.', 'ok');
+      } catch (error) {
+        log(String(error), 'err');
+        $('logHint').textContent = 'Action failed';
+      } finally {
+        if (refresh) {
+          try { await refreshStatus(); }
+          catch (error) { log(`Status refresh failed: ${error}`, 'warn'); }
         }
-      } catch (err) {
-        log(String(err), 'err');
+        $(buttonId).querySelector('.spinner').classList.add('hidden');
+        setBusy(false);
       }
-      setBusy(btn, false);
     }
 
-    $('btnInstall').onclick = () => runCmd($('btnInstall'), ['install']);
-    $('btnCheck').onclick = () => runCmd($('btnCheck'), ['check']);
-    $('btnVerify').onclick = () => runCmd($('btnVerify'), ['verify']);
-    $('btnBackups').onclick = () => runCmd($('btnBackups'), ['backups']);
+    $('btnInstall').onclick = () => runAction('btnInstall', ['install'], true);
+    $('btnCheck').onclick = () => runAction('btnCheck', ['check'], true);
+    $('btnVerify').onclick = () => runAction('btnVerify', ['verify'], true);
+    $('btnBackups').onclick = () => runAction('btnBackups', ['backups']);
+    $('btnRepair').onclick = () => runAction('btnRepair', ['repair'], true);
+    $('btnRollback').onclick = () => runAction('btnRollback', ['rollback'], true);
     $('btnUninstall').onclick = () => {
-      if (confirm('Remove the mod and restore your saves?')) runCmd($('btnUninstall'), ['uninstall']);
+      if (confirm('Remove the mod? Your saved progress is kept in the backup.')) runAction('btnUninstall', ['uninstall'], true);
     };
-
-    $('btnRepair').onclick = () => runCmd($('btnRepair'), ['repair']);
-    $('btnRollback').onclick = () => runCmd($('btnRollback'), ['rollback']);
-    $('btnChannel').onclick = () => runCmd($('btnChannel'), ['channel', 'stable']);
-
+    $('btnChannel').onclick = () => {
+      const next = currentChannel === 'stable' ? 'beta' : 'stable';
+      runAction('btnChannel', ['channel', next], true);
+    };
     $('btnFolder').onclick = async () => {
-      const btn = $('btnFolder');
-      setBusy(btn, true);
+      if (busy) return;
+      setBusy(true, 'Choose folder');
+      $('btnFolder').querySelector('.spinner').classList.remove('hidden');
       try {
         const folder = await invoke('pick_folder');
         if (folder) {
-          log(`Selected: ${folder}`, 'ok');
-          renderStatus(await run(['path', folder, 'check']));
+          const result = await invoke('run_installer', { args: ['path', folder, 'detect'] });
+          selectedPath = result.split(/\r?\n/).map((line) => line.trim()).find((line) => /^[A-Za-z]:\\/.test(line)) || folder;
+          localStorage.setItem('birdsHunterGamePath', selectedPath);
+          log(`Selected game folder: ${selectedPath}`, 'ok');
+          await refreshStatus();
         }
-      } catch (err) {
-        log(String(err), 'err');
+      } catch (error) {
+        log(String(error), 'err');
+      } finally {
+        $('btnFolder').querySelector('.spinner').classList.add('hidden');
+        setBusy(false);
       }
-      setBusy(btn, false);
     };
 
+    async function init() {
+      try {
+        await window.__TAURI__.event.listen('installer-output', (event) => log(event.payload, 'dim'));
+        if (!(await invoke('check_webview2'))) $('webviewNotice').classList.remove('hidden');
+        if (selectedPath) {
+          try {
+            await run(['detect']);
+          } catch {
+            selectedPath = '';
+            localStorage.removeItem('birdsHunterGamePath');
+          }
+        }
+        await refreshStatus();
+        setBusy(false);
+        log('Ready. Choose an action above.', 'dim');
+      } catch (error) {
+        $('status').replaceChildren();
+        const item = document.createElement('div');
+        item.className = 'status-item';
+        const value = document.createElement('span');
+        value.className = 'status-value err';
+        value.textContent = String(error);
+        item.appendChild(value);
+        $('status').appendChild(item);
+        log(String(error), 'err');
+        setBusy(false);
+      }
+    }
+    setBusy(true, 'Starting');
     init();
   </script>
 </body>

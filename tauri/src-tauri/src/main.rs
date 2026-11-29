@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use tauri::Emitter;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -16,16 +19,24 @@ fn command(program: &str) -> Command {
     cmd
 }
 
-/// Check if WebView2 Runtime is installed via its EdgeUpdate registry key.
+/// Check both machine-wide and per-user WebView2 installs.
 #[tauri::command]
 async fn check_webview2() -> Result<bool, String> {
-    let reg_path = r"HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{EA32B935-BC57-47C0-9A5A-30C7C5DE8C17}";
-    let output = command("reg")
-        .arg("query")
-        .arg(reg_path)
-        .output()
-        .map_err(|e| format!("Failed to query registry: {}", e))?;
-    Ok(output.status.success())
+    let keys = [
+        r"HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{EA32B935-BC57-47C0-9A5A-30C7C5DE8C17}",
+        r"HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{EA32B935-BC57-47C0-9A5A-30C7C5DE8C17}",
+        r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{EA32B935-BC57-47C0-9A5A-30C7C5DE8C17}",
+    ];
+    for key in keys {
+        let result = command("reg")
+            .args(["query", key])
+            .output()
+            .map_err(|e| format!("Failed to query the WebView2 registry: {e}"))?;
+        if result.status.success() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Locate the .NET installer engine next to this executable.
@@ -36,30 +47,82 @@ fn find_installer() -> Option<std::path::PathBuf> {
         parent.join("installer").join("BirdsHunterInstaller.exe"),
         parent.join("BirdsHunterInstaller.exe"),
     ] {
-        if candidate.exists() {
+        if candidate.is_file() {
             return Some(candidate);
         }
     }
     None
 }
 
-/// Run the installer engine and return its stdout.
-#[tauri::command]
-async fn run_installer(args: Vec<String>) -> Result<String, String> {
-    let path = find_installer().ok_or_else(|| "BirdsHunterInstaller.exe not found".to_string())?;
-    let output = command(path.to_string_lossy().as_ref())
-        .args(&args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|e| format!("Failed to start installer: {}", e))?;
+fn forward_output<R: Read + Send + 'static>(
+    reader: R,
+    app: tauri::AppHandle,
+    captured: Arc<Mutex<String>>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        for line in BufReader::new(reader).lines() {
+            match line {
+                Ok(line) => {
+                    let _ = app.emit("installer-output", line.clone());
+                    if let Ok(mut output) = captured.lock() {
+                        output.push_str(&line);
+                        output.push('\n');
+                    }
+                }
+                Err(error) => {
+                    let message = format!("Could not read installer output: {error}");
+                    let _ = app.emit("installer-output", message.clone());
+                    if let Ok(mut output) = captured.lock() {
+                        output.push_str(&message);
+                        output.push('\n');
+                    }
+                    break;
+                }
+            }
+        }
+    })
+}
 
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if output.status.success() {
-        return Ok(stdout);
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    Err(format!("{} {}", stdout, stderr).trim().to_string())
+/// Run the installer engine and stream its output into the activity panel.
+#[tauri::command]
+async fn run_installer(args: Vec<String>, app: tauri::AppHandle) -> Result<String, String> {
+    let path = find_installer().ok_or_else(|| {
+        "BirdsHunterInstaller.exe was not found beside the desktop app.".to_string()
+    })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut child = command(path.to_string_lossy().as_ref())
+            .args(&args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Failed to start installer: {e}"))?;
+        let stdout = child.stdout.take().ok_or("Installer stdout was unavailable")?;
+        let stderr = child.stderr.take().ok_or("Installer stderr was unavailable")?;
+        let captured = Arc::new(Mutex::new(String::new()));
+        let out_thread = forward_output(stdout, app.clone(), Arc::clone(&captured));
+        let err_thread = forward_output(stderr, app, Arc::clone(&captured));
+        let status = child
+            .wait()
+            .map_err(|e| format!("Failed while waiting for installer: {e}"))?;
+        out_thread
+            .join()
+            .map_err(|_| "Installer stdout reader stopped unexpectedly".to_string())?;
+        err_thread
+            .join()
+            .map_err(|_| "Installer stderr reader stopped unexpectedly".to_string())?;
+        let output = captured
+            .lock()
+            .map_err(|_| "Installer output buffer was unavailable".to_string())?
+            .trim()
+            .to_string();
+        if status.success() {
+            Ok(output)
+        } else {
+            Err(format!("Installer exited with code {}.", status.code().unwrap_or(-1)))
+        }
+    })
+    .await
+    .map_err(|e| format!("Installer task failed: {e}"))?
 }
 
 /// Native folder picker, so the GUI needs no extra plugin.
@@ -74,7 +137,10 @@ async fn pick_folder() -> Result<Option<String>, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|e| format!("Failed to open folder picker: {}", e))?;
+        .map_err(|e| format!("Failed to open folder picker: {e}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
     let picked = String::from_utf8_lossy(&output.stdout).trim().to_string();
     Ok(if picked.is_empty() { None } else { Some(picked) })
 }
