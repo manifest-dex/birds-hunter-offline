@@ -102,6 +102,7 @@ async fn run_installer(args: Vec<String>, app: tauri::AppHandle) -> Result<Strin
     tauri::async_runtime::spawn_blocking(move || {
         let mut child = command(path.to_string_lossy().as_ref())
             .args(&args)
+            .env("BHO_DESKTOP_UI_PARENT_PID", std::process::id().to_string())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

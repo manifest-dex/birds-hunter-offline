@@ -26,7 +26,7 @@ is not published as a separate download.
 
 ### Option 1: Desktop app (recommended)
 1. Download `BirdsHunterOffline-Installer-<version>-win64.zip` from the [latest release](https://github.com/manifest-dex/birds-hunter-offline/releases/latest).
-2. Extract it anywhere. Keep `installer\BirdsHunterInstaller.exe` next to `Birds Hunter Offline Installer.exe` — that is the engine the window drives.
+2. Extract it anywhere. Keep the included `installer\BirdsHunterInstaller.exe` in the app folder; it is an internal component launched by the desktop UI.
 3. Start `Birds Hunter Offline Installer.exe`. It finds your game folder through the Windows registry and Steam libraries, then downloads and installs the newest mod build.
 
 Requirements: Windows 10 1809 or later with the Microsoft WebView2 Runtime. Windows 11 and current Windows 10

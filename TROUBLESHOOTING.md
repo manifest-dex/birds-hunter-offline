@@ -16,8 +16,9 @@ which has no `TaskDialogIndirect` export. Fixed in 1.2.0 (`build.rs` calls `taur
 
 **Cause**: The engine was not extracted next to the GUI, or `installer\` was moved.
 
-**Solution**: Re-extract the release zip so that `installer\BirdsHunterInstaller.exe` sits beside
-`Birds Hunter Offline Installer.exe`. You can also run the engine directly.
+**Solution**: Re-extract the release zip so that `installer\BirdsHunterInstaller.exe` is present
+inside the app folder, then start `Birds Hunter Offline Installer.exe`. The engine is an internal
+component and refuses to run outside the desktop app.
 
 ### 3. WebView2 Runtime missing
 **Symptoms**: A notice in the window pointing at https://aka.ms/getwebview2runtime.
@@ -40,7 +41,7 @@ itself lives under Program Files, run the app as Administrator.
 **Symptoms**: Defender flags the installer as malicious.
 
 **Solution**: False positive from an unsigned single-file exe. Verify the SHA-256 against the release
-(`.sha256` sidecars ship with the zip and the engine) before adding an exception.
+(`.sha256` sidecars ship with the desktop zip and bootstrap) before adding an exception.
 
 ### 7. Version Mismatch in CI
 **Symptoms**: CI fails with manifest version errors.

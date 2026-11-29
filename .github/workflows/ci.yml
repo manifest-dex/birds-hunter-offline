@@ -62,31 +62,16 @@ jobs:
           if (-not (Test-Path $exe)) { throw "the installer was not published" }
           Write-Host "size: $((Get-Item $exe).Length) bytes"
 
-          $version = (& $exe | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0) { throw "exited $LASTEXITCODE" }
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "printed '$version'" }
-          Write-Host "version: $version"
+          $output = (& $exe 2>&1 | Out-String).Trim()
+          if ($LASTEXITCODE -ne 2 -or $output -notmatch 'use its controls to manage the mod') {
+            throw "direct engine launch was not refused with a UI-only message: '$output' (exit $LASTEXITCODE)"
+          }
 
-          & $exe detect | Out-Host
-          # 0 = found, 2 = no game on this runner. Anything else is a crash.
-          if ($LASTEXITCODE -notin 0, 2) { throw "detect exited $LASTEXITCODE" }
-
-          & $exe no-self-update check | Out-Host
-          # 0 = release list read, 1 = GitHub refused (rate limit). Anything else is a crash.
-          if ($LASTEXITCODE -notin 0, 1) { throw "check exited $LASTEXITCODE" }
-
-          & $exe install | Out-Host
-          # 0 = install started, 1 = GitHub refused (rate limit), 2 = no game on the runner.
-          # Anything else is a crash.
-          if ($LASTEXITCODE -notin 0, 1, 2) { throw "install exited $LASTEXITCODE" }
-
-          & $exe update | Out-Host
-          # 0 = update check started, 1 = GitHub refused (rate limit), 2 = no game on the runner.
-          # Anything else is a crash.
-          if ($LASTEXITCODE -notin 0, 1, 2) { throw "update exited $LASTEXITCODE" }
-
-          & $exe backups | Out-Host
-          if ($LASTEXITCODE -ne 0) { throw "backups exited $LASTEXITCODE" }
+          $output = (& $exe detect 2>&1 | Out-String).Trim()
+          if ($LASTEXITCODE -ne 2 -or $output -notmatch 'use its controls to manage the mod') {
+            throw "direct engine launch with an action was not refused: '$output' (exit $LASTEXITCODE)"
+          }
+          Write-Host "direct engine launch correctly refused"
 
   gui:
     # The desktop app is the download users actually run, so it is built and inspected here.

@@ -291,6 +291,8 @@ Check("verify parses", Options.TryParse(new[] { "verify" }, out var verifyOption
 Check("rollback parses", Options.TryParse(new[] { "rollback" }, out var rollbackOption, out _) && rollbackOption.Rollback);
 Check("restore-saves command parses",
     Options.TryParse(new[] { "restore-saves" }, out var restoreOption, out _) && restoreOption.RestoreSaves);
+Check("engine rejects launches outside the desktop UI",
+    !DesktopUiGuard.IsAuthorized(out var uiGuardMessage) && uiGuardMessage.Contains("desktop app", StringComparison.OrdinalIgnoreCase));
 
 // Release manifest: an archive proves which version it was built for and that its bytes are unchanged.
 var manifestRoot = Path.Combine(Path.GetTempPath(), "bho-manifest-" + Guid.NewGuid().ToString("N")[..8]);

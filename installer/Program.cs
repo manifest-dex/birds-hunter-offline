@@ -11,6 +11,12 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
+        if (!DesktopUiGuard.IsAuthorized(out var reason))
+        {
+            Ui.Error(reason);
+            return 2;
+        }
+
         Console.Title = "Birds Hunter Offline Installer";
         SelfUpdater.CleanupPrevious();
 
