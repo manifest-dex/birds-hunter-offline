@@ -6,8 +6,10 @@ One release per version. `vX.Y.Z` carries:
 | --- | --- |
 | `BirdsHunterOffline-Installer-X.Y.Z-win64.zip` | The desktop app: Tauri GUI + the engine in `installer\` |
 | `BirdsHunterOffline-Installer-X.Y.Z-win64.zip.sha256` | Its checksum |
-| `BirdsHunterInstaller.exe` + `.sha256` | The engine alone, the same one the window drives |
+| `BirdsHunterOffline-Installer.bat` + `.sha256` | The Windows bootstrap downloader |
 | `BirdsHunterOffline.zip` | The mod archive, uploaded by hand from a machine with the game |
+
+The console engine is bundled inside the Tauri desktop ZIP and is not published as a separate download.
 
 The release workflow refuses to attach anything to a release without the mod archive, and refuses an archive
 that does not carry a manifest for that tag.
@@ -17,9 +19,9 @@ that does not carry a manifest for that tag.
 `BirdsHunterOffline.csproj` → `<Version>` must equal the tag (`1.2.0` for `v1.2.0`). The packaged archive
 records this version and the release workflow compares it with the tag.
 
-The installer version in `installer/BirdsHunterInstaller.csproj` may stay behind: a mod-only release keeps the
-installer at its old version, and clients skip the download because the published exe is byte-identical to the
-one they run. It may never be *ahead* of the tag.
+The engine version in `installer/BirdsHunterInstaller.csproj` may stay behind: a mod-only release keeps the
+engine at its old version, and clients skip an engine update when it is byte-identical to the bundled one. It
+may never be *ahead* of the tag.
 
 ## 2. Build the archive on a machine with the game
 
@@ -45,9 +47,10 @@ Publishing runs `.github/workflows/installer.yml`, which:
 
 1. checks the tag against both `<Version>` values,
 2. downloads `BirdsHunterOffline.zip` and verifies every file against its manifest and the tag's commit,
-3. builds, tests, optionally signs and uploads `BirdsHunterInstaller.exe` plus its `.sha256`,
-4. builds the Tauri GUI against that engine and uploads `BirdsHunterOffline-Installer-X.Y.Z-win64.zip` plus its
-   `.sha256`, after asserting the exe is a GUI-subsystem binary carrying the comctl32 v6 manifest,
+3. builds and tests the engine, then optionally signs it before bundling it inside the Tauri app,
+4. builds the Tauri GUI against that engine and uploads `BirdsHunterOffline-Installer-X.Y.Z-win64.zip` and the
+   `BirdsHunterOffline-Installer.bat` bootstrap, each with its `.sha256` sidecar, after asserting the GUI exe is
+   a GUI-subsystem binary carrying the comctl32 v6 manifest,
 5. rewrites the notes from the commits since the previous release and retitles the release after the tag.
 
 Nothing has to be uploaded by hand a second time.
@@ -66,7 +69,7 @@ Builds and verifies everything, prints the notes, uploads nothing and leaves the
 ## Signing
 
 Set repository secrets `WINDOWS_SIGN_PFX_BASE64` (a base64 `.pfx`) and `WINDOWS_SIGN_PFX_PASSWORD`. Without
-them the installer is uploaded unsigned, with a SHA-256 sidecar and the hash in the notes.
+them the bundled engine is unsigned; its containing desktop ZIP has a SHA-256 sidecar and the hash in the notes.
 
 ## Holding or rolling back a bad release
 

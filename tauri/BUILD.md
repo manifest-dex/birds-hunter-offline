@@ -45,6 +45,7 @@ Package it as the release does: rename the exe to `Birds Hunter Offline Installe
 | --- | --- |
 | `tauri/frontend/index.html` | The whole UI: inline CSS/JS, no bundler |
 | `tauri/src-tauri/src/main.rs` | Tauri commands: `check_webview2`, `run_installer`, `pick_folder`; streams `installer-output` events |
+| `tauri/src-tauri/capabilities/default.json` | Allows the main window to listen for installer output events |
 | `tauri/src-tauri/installer/BirdsHunterInstaller.exe` | Engine, spawned with `CREATE_NO_WINDOW` |
 
 `main.rs` runs the engine without opening a console window and streams its output into the activity panel while

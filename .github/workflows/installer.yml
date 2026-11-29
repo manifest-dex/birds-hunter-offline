@@ -158,13 +158,6 @@ jobs:
           Remove-Item $pfx -Force
           Write-Host "installer signed and verified"
 
-      - name: Write the checksum sidecar
-        shell: pwsh
-        run: |
-          $hash = (Get-FileHash out/BirdsHunterInstaller.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  BirdsHunterInstaller.exe" | Set-Content out/BirdsHunterInstaller.exe.sha256 -Encoding ascii
-          Write-Host "sha256 $hash"
-
       - name: Package the desktop app
         id: gui
         shell: pwsh
@@ -181,7 +174,7 @@ jobs:
             throw "the desktop app carries no comctl32 v6 manifest; build.rs must call tauri_build::build()"
           }
 
-          # Staged after signing, so the archive holds the same engine binary the release attaches on its own.
+          # The engine is an internal component of the desktop app, not a separate console download.
           $version = "${{ steps.version.outputs.version }}"
           $stage = Join-Path $env:RUNNER_TEMP 'gui-package'
           New-Item -ItemType Directory -Force (Join-Path $stage 'installer') | Out-Null
@@ -198,15 +191,16 @@ jobs:
           "size=$([math]::Round((Get-Item $zip).Length / 1MB, 1))" >> $env:GITHUB_OUTPUT
           Write-Host "desktop app: $zip ($hash)"
 
-      - name: Upload the installer
-        if: ${{ env.DRY_RUN != 'true' }}
+      - name: Prepare the bootstrap download
+        id: bootstrap
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "${{ steps.version.outputs.tag }}"
-          gh release upload $tag out/BirdsHunterInstaller.exe out/BirdsHunterInstaller.exe.sha256 --clobber
-          if ($LASTEXITCODE -ne 0) { throw "uploading the installer failed" }
+          $asset = 'out/BirdsHunterOffline-Installer.bat'
+          Copy-Item installer.bat $asset -Force
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path $asset -Leaf)" | Set-Content "$asset.sha256" -Encoding ascii
+          "hash=$hash" >> $env:GITHUB_OUTPUT
+          "size=$([math]::Round((Get-Item $asset).Length / 1KB, 1)) KB" >> $env:GITHUB_OUTPUT
 
       - name: Upload the desktop app
         if: ${{ env.DRY_RUN != 'true' }}
@@ -215,8 +209,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ steps.version.outputs.tag }}"
-          gh release upload $tag "${{ steps.gui.outputs.zip }}" "${{ steps.gui.outputs.zip }}.sha256" --clobber
-          if ($LASTEXITCODE -ne 0) { throw "uploading the desktop app failed" }
+          gh release upload $tag "${{ steps.gui.outputs.zip }}" "${{ steps.gui.outputs.zip }}.sha256" out/BirdsHunterOffline-Installer.bat out/BirdsHunterOffline-Installer.bat.sha256 --clobber
+          if ($LASTEXITCODE -ne 0) { throw "uploading the desktop app or bootstrap failed" }
 
       - name: Write release notes with checksums
         id: notes
@@ -226,10 +220,6 @@ jobs:
         run: |
           $tag = "${{ steps.version.outputs.tag }}"
           $version = "${{ steps.version.outputs.version }}"
-          $exe = "out/BirdsHunterInstaller.exe"
-          $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          $exeSize = [math]::Round((Get-Item $exe).Length / 1MB, 1)
-
           $release = gh release view $tag --json assets | ConvertFrom-Json
           $zipAsset = $release.assets | Where-Object { $_.name -eq 'BirdsHunterOffline.zip' } | Select-Object -First 1
           $commit = (git rev-parse "$tag^{commit}").Trim()
@@ -268,12 +258,12 @@ jobs:
             "",
             "## Downloads",
             "",
-            "Everything for this version ships in this one release: the installer and the mod archive.",
+            "The Tauri desktop app carries its console engine inside the ZIP; the engine is not a separate download.",
             "",
             "| File | Size | SHA-256 |",
             "| --- | --- | --- |",
             "| ``BirdsHunterOffline-Installer-$version-win64.zip`` (desktop app) | ${{ steps.gui.outputs.size }} MB | ``${{ steps.gui.outputs.hash }}`` |",
-            "| ``BirdsHunterInstaller.exe`` (engine / command line) | $exeSize MB | ``$exeHash`` |"
+            "| ``BirdsHunterOffline-Installer.bat`` (bootstrap) | ${{ steps.bootstrap.outputs.size }} | ``${{ steps.bootstrap.outputs.hash }}`` |"
           )
           if ($zipAsset) {
             $zipDigest = if ($zipAsset.digest) { $zipAsset.digest -replace '^sha256:', '' } else { "see the asset digest" }
@@ -291,7 +281,7 @@ jobs:
             "## Verify a manual download",
             "",
             '```powershell',
-            "Get-FileHash .\BirdsHunterInstaller.exe -Algorithm SHA256",
+            "Get-FileHash .\BirdsHunterOffline-Installer-$version-win64.zip -Algorithm SHA256",
             "Get-FileHash .\BirdsHunterOffline.zip -Algorithm SHA256",
             '```',
             "",

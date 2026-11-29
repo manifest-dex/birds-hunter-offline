@@ -313,7 +313,11 @@
 
     async function init() {
       try {
-        await window.__TAURI__.event.listen('installer-output', (event) => log(event.payload, 'dim'));
+        try {
+          await window.__TAURI__.event.listen('installer-output', (event) => log(event.payload, 'dim'));
+        } catch (error) {
+          log(`Live activity listener unavailable: ${error}`, 'warn');
+        }
         if (!(await invoke('check_webview2'))) $('webviewNotice').classList.remove('hidden');
         if (selectedPath) {
           try {

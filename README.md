@@ -19,10 +19,10 @@ line uses, without a console:
 
 ## Installation
 
-Each release is one version of the mod and the installer together: it carries
-`BirdsHunterOffline-Installer-<version>-win64.zip` (the desktop app) and `BirdsHunterInstaller.exe` (the same
-engine, for scripts and self-updates), plus `BirdsHunterOffline.zip` (the mod) when the archive was built from a
-game install. There are no separate installer or mod releases.
+Each release is one version of the mod and desktop installer together: it carries
+`BirdsHunterOffline-Installer-<version>-win64.zip` (the Tauri app with its engine bundled inside), the
+`BirdsHunterOffline-Installer.bat` bootstrap, and `BirdsHunterOffline.zip` (the mod archive). The console engine
+is not published as a separate download.
 
 ### Option 1: Desktop app (recommended)
 1. Download `BirdsHunterOffline-Installer-<version>-win64.zip` from the [latest release](https://github.com/manifest-dex/birds-hunter-offline/releases/latest).
@@ -41,7 +41,7 @@ Everything is a button, and every button reports in the log panel:
 | **Install / Update** | Installs the newest release, or updates the copy already next to your game |
 | **Check Updates** | Reads the release list and tells you whether a newer version exists |
 | **Change Folder** | Picks the game folder when detection guesses wrong |
-| **Uninstall** | Removes the mod and offers to restore your saved progress |
+| **Uninstall** | Removes the mod files and keeps saved progress in the backup |
 | **Verify** | Compares every installed file, including `release-manifest.json`, against the release |
 | **Backups** | Lists the kept backup folders and what each one holds |
 
@@ -59,15 +59,16 @@ profile and the window can still verify or uninstall it.
 
 ### Verifying a download
 
-Every release lists the SHA-256 of each asset, and ships `.sha256` sidecars for the zip and the engine. Compare
-before running anything:
+Every release lists SHA-256 hashes and ships `.sha256` sidecars for its downloads. Compare the desktop and mod
+archives before running or extracting them:
 
 ```powershell
 Get-FileHash .\BirdsHunterOffline-Installer-1.2.0-win64.zip -Algorithm SHA256
 Get-FileHash .\BirdsHunterOffline.zip -Algorithm SHA256
 ```
 
-The installer checks the same digests itself for every asset it downloads.
+The bootstrap checks the desktop ZIP checksum before extracting it. The desktop app checks the mod archive
+checksum before installation.
 
 ## Keeping installs healthy
 
@@ -77,8 +78,8 @@ missing or changed, without downloading the archive again. **Backups** lists the
 Saved progress (`BepInEx/config/BirdsHunterOffline`) is copied into the backup folder before anything is written,
 so an upgrade or uninstall cannot silently lose it. Backups are kept three deep.
 
-The engine can also repair or roll back an install, pin an older release, and follow the beta channel; those
-operations are not in the window yet.
+The window also supports repair, rollback and switching release channels. Pinning a specific older release is
+available through the engine's command line when building or managing a local copy.
 
 ### Release provenance
 
