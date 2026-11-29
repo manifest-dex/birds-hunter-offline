@@ -22,7 +22,21 @@ public static class ShellIntegration
 
     /// <summary>Records the mod in Settings > Apps so it can be removed without hunting for the exe.</summary>
     public static void Register(string gameDir, string tag, Action<string> log) =>
-        RegisterEntry(SelfUpdater.ExecutablePath, gameDir, tag, log);
+        RegisterEntry(DesktopAppPath(SelfUpdater.ExecutablePath), gameDir, tag, log);
+
+    internal static string? DesktopAppPath(string? enginePath)
+    {
+        if (string.IsNullOrWhiteSpace(enginePath)) return null;
+        var engineDirectory = Path.GetDirectoryName(enginePath);
+        if (engineDirectory == null) return enginePath;
+
+        var candidates = new[]
+        {
+            Path.Combine(engineDirectory, "Birds Hunter Offline Installer.exe"),
+            Path.GetFullPath(Path.Combine(engineDirectory, "..", "Birds Hunter Offline Installer.exe"))
+        };
+        return candidates.FirstOrDefault(File.Exists) ?? enginePath;
+    }
 
     internal static void RegisterEntry(string? self, string gameDir, string tag, Action<string> log)
     {
@@ -41,7 +55,7 @@ public static class ShellIntegration
             key.SetValue("DisplayVersion", tag.TrimStart('v', 'V'), RegistryValueKind.String);
             key.SetValue("Publisher", "manifest-dex", RegistryValueKind.String);
             key.SetValue("InstallLocation", gameDir, RegistryValueKind.String);
-            key.SetValue("UninstallString", $"\"{self}\" --uninstall", RegistryValueKind.String);
+            key.SetValue("UninstallString", $"\"{self}\"", RegistryValueKind.String);
             key.SetValue("DisplayIcon", IconSource(self, gameDir), RegistryValueKind.String);
             key.SetValue("NoModify", 1, RegistryValueKind.DWord);
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);

@@ -364,7 +364,7 @@ public static class ModInstaller
 
         using var remote = await RemoteZip.TryOpenAsync(client.Http, asset.Url, ct)
             ?? throw new ReleaseException(
-                "This release server does not support the range requests a check needs. Use --repair to reinstall instead.");
+                "This release server does not support the requests needed to verify this install. Use Repair in the desktop app instead.");
 
         var (manifest, manifestHash) = await ReadManifestAsync(remote, ct);
         var problems = new List<string>();

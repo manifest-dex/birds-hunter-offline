@@ -14,18 +14,16 @@ internal static class Program
         Console.Title = "Birds Hunter Offline Installer";
         SelfUpdater.CleanupPrevious();
 
-        if (!Options.TryParse(args, out var options, out var parseError))
+        if (args.Length == 0)
         {
-            Ui.Error(parseError!);
-            Usage();
+            Ui.Error("This engine is managed through the Birds Hunter Offline desktop app.");
             return 2;
         }
 
-        if (options.Help) { Usage(); return 0; }
-        if (options.Version)
+        if (!Options.TryParse(args, out var options, out var parseError))
         {
-            Console.WriteLine(SelfUpdater.CurrentVersionText);
-            return 0;
+            Ui.Error(parseError ?? "This engine is managed through the Birds Hunter Offline desktop app.");
+            return 2;
         }
 
         if (options.ListBackups) return RunBackups();
@@ -78,9 +76,8 @@ internal static class Program
         if (options.Install || options.Update) return await RunInstall(client, onlyIfOutdated: options.Update);
         if (options.Uninstall) return RunUninstall(confirmed: true);
         if (options.Check) return ReportLatest(client);
-        if (!Ui.Interactive) { Usage(); return 2; }
-
-        return await RunMenu(client);
+        Ui.Error("This engine is managed through the Birds Hunter Offline desktop app.");
+        return 2;
     }
 
     private static ReleaseChannel StateChannel() =>
@@ -181,7 +178,7 @@ internal static class Program
         if (_latest == null) { Ui.Error(_latestError ?? "No release information."); return 1; }
         if (_gamePath == null)
         {
-            Ui.Error("Game folder not found. Run with --path \"<folder>\" or use the menu.");
+            Ui.Error("Choose the game folder with Change Folder, then try again.");
             return 2;
         }
         if (!force && UpToDate())
@@ -221,12 +218,12 @@ internal static class Program
     {
         if (string.IsNullOrWhiteSpace(State.InstalledTag))
         {
-            Ui.Error("No installation recorded; nothing to verify. Use --check to see what is installed.");
+            Ui.Error("No installation is recorded. Install the mod from the desktop app first.");
             return 1;
         }
         if (_gamePath == null)
         {
-            Ui.Error("Game folder not found. Run with --path \"<folder>\".");
+            Ui.Error("Choose the game folder with Change Folder, then try again.");
             return 2;
         }
         if (await LoadRelease(client, State.InstalledTag) == null)
@@ -248,7 +245,7 @@ internal static class Program
             Ui.Error($"{problems.Count} file(s) differ from {State.InstalledTag}");
             foreach (var problem in problems.Take(10)) Ui.Dim("  " + problem);
             if (problems.Count > 10) Ui.Dim($"  ...and {problems.Count - 10} more");
-            Ui.Dim($"run --repair to reinstall {State.InstalledTag}");
+            Ui.Dim($"Use Repair in the desktop app to reinstall {State.InstalledTag}.");
             return 1;
         }
         catch (Exception ex) when (ex is ReleaseException or IOException or InvalidDataException or UnauthorizedAccessException)
@@ -264,7 +261,7 @@ internal static class Program
         if (string.IsNullOrWhiteSpace(tag))
         {
             Ui.Error(repair
-                ? "No installation recorded; nothing to repair. Install first with --install."
+                ? "No installation is recorded. Install the mod from the desktop app first."
                 : "No previous version recorded; nothing to roll back to.");
             return 1;
         }
@@ -281,7 +278,7 @@ internal static class Program
 
     private static int RunRestoreSaves()
     {
-        if (_gamePath == null) { Ui.Error("Game folder not found. Run with --path \"<folder>\"."); return 2; }
+        if (_gamePath == null) { Ui.Error("Choose the game folder with Change Folder, then try again."); return 2; }
         var backup = Backups.RestoreSaves(_gamePath, State.BackupDir);
         if (backup == null) { Ui.Error("No kept backup holds saved progress."); return 1; }
         Ui.Ok($"restored saved progress from backup {backup}");
@@ -290,7 +287,7 @@ internal static class Program
 
     private static int RunLocalInstall(string zipPath)
     {
-        if (_gamePath == null) { Ui.Error("Game folder not found. Run with --path \"<folder>\"."); return 2; }
+        if (_gamePath == null) { Ui.Error("Choose the game folder with Change Folder, then try again."); return 2; }
         if (ModInstaller.RunningProcess() is { } running) { Ui.Error($"Close {running} before installing."); return 1; }
 
         try
@@ -509,36 +506,10 @@ internal static class Program
             : $"{State.InstalledTag} installed" + (State.InstalledAt == null ? "" : $" ({State.InstalledAt})");
         var latest = _latest?.TagText ?? (_latestError != null ? "unavailable" : "unknown");
         Ui.Info($"mod       {installed}    latest {latest}");
-        if (State.PreviousTag != null) Ui.Dim($"rollback  {State.PreviousTag}    use --rollback");
+        if (State.PreviousTag != null) Ui.Dim($"rollback  {State.PreviousTag}    use Roll Back in the desktop app");
         var backups = Backups.List(State.BackupDir).Count;
         if (backups > 0) Ui.Dim($"backups   {backups} kept    use [6] to list");
         Ui.Rule();
     }
 
-    private static void Usage()
-    {
-        Ui.Blank();
-        Ui.Headline("BirdsHunterInstaller " + SelfUpdater.CurrentVersionText);
-        Ui.Dim("installs the offline mod from " + ReleaseClient.DefaultRepo + " releases");
-        Ui.Blank();
-        Ui.Info("  (no arguments)      interactive menu");
-        Ui.Info("  --detect            print the auto-detected game folder");
-        Ui.Info("  --check             show latest release and installed versions");
-        Ui.Info("  --install [tag]     install the latest release, or a specific tag");
-        Ui.Info("  --update            install only if a newer release exists");
-        Ui.Info("  --uninstall         remove the mod, keep local saves");
-        Ui.Info("  --verify            compare installed files with the release, no download");
-        Ui.Info("  --repair            reinstall the installed version");
-        Ui.Info("  --rollback          reinstall the version installed before this one");
-        Ui.Info("  --restore-saves     copy saved progress back from the newest backup");
-        Ui.Info("  --backups           list kept backup folders");
-        Ui.Info("  --update-installer  self-update from the latest release");
-        Ui.Info("  --channel <name>    stable (default) or beta, which includes prereleases");
-        Ui.Info("  --repo <owner/name> read releases from another repository");
-        Ui.Info("  --path <folder>     use this game folder instead of detection");
-        Ui.Info("  --from-zip <file>   install from a local archive, no download");
-        Ui.Info("  --no-self-update    skip the startup self-update prompt");
-        Ui.Info("  --version  --help");
-        Ui.Blank();
-    }
 }

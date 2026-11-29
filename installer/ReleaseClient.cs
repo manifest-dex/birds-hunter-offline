@@ -204,7 +204,7 @@ public sealed class ReleaseClient : IDisposable
         }
 
         throw new ReleaseException(
-            $"Release {value} was not found in {Repo}. Check the tag, or run --check to see the latest release.");
+            $"Release {value} was not found in {Repo}. Use Check Updates in the desktop app.");
     }
 
     private static IEnumerable<string> Candidates(string tag)

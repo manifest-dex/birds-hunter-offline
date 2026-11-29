@@ -7,7 +7,7 @@ public sealed class Options
     public bool Detect { get; private set; }
     public bool Check { get; private set; }
     public bool Install { get; private set; }
-    /// <summary>An explicit tag for --install, so a release can be pinned or rolled back to.</summary>
+    /// <summary>An explicit tag for Install, so a release can be pinned or rolled back to.</summary>
     public string? InstallTag { get; private set; }
     public bool Update { get; private set; }
     public bool Uninstall { get; private set; }
@@ -19,8 +19,6 @@ public sealed class Options
     public string? Repo { get; private set; }
     public bool UpdateInstaller { get; private set; }
     public bool NoSelfUpdate { get; private set; }
-    public bool Help { get; private set; }
-    public bool Version { get; private set; }
     public bool ListBackups { get; private set; }
 
     public static bool TryParse(string[] args, out Options options, out string? error)
@@ -33,12 +31,6 @@ public sealed class Options
             var arg = args[i];
             switch (arg.ToLowerInvariant())
             {
-                case "help" or "-h" or "/?":
-                    options.Help = true;
-                    break;
-                case "version" or "-v":
-                    options.Version = true;
-                    break;
                 case "detect":
                     options.Detect = true;
                     break;
@@ -74,7 +66,7 @@ public sealed class Options
                 case "channel":
                     if (i + 1 >= args.Length)
                     {
-                        error = "--channel needs stable or beta.";
+                        error = "Choose Stable or Beta for the release channel.";
                         return false;
                     }
                     switch (args[++i].ToLowerInvariant())
@@ -93,7 +85,7 @@ public sealed class Options
                 case "repo":
                     if (i + 1 >= args.Length || !args[i + 1].Contains('/'))
                     {
-                        error = "--repo needs an owner/name argument.";
+                        error = "The release source must use the owner/name format.";
                         return false;
                     }
                     options.Repo = args[++i];
@@ -104,10 +96,10 @@ public sealed class Options
                 case "no-self-update" or "updated":
                     options.NoSelfUpdate = true;
                     break;
-                case "path" or "-p":
+                case "path":
                     if (i + 1 >= args.Length)
                     {
-                        error = "--path needs a folder argument.";
+                        error = "Choose a game folder in the desktop app.";
                         return false;
                     }
                     options.Path = args[++i];
@@ -115,27 +107,27 @@ public sealed class Options
                 case "from-zip":
                     if (i + 1 >= args.Length)
                     {
-                        error = "--from-zip needs an archive argument.";
+                        error = "Choose a local archive in the desktop app.";
                         return false;
                     }
                     options.FromZip = args[++i];
                     break;
                 default:
-                    error = $"Unknown argument: {arg}";
+                    error = "This engine is managed through the Birds Hunter Offline desktop app.";
                     return false;
             }
         }
 
         if (options.Install && options.Update)
         {
-            error = "Use either --install or --update.";
+            error = "Choose either Install or Update, not both.";
             return false;
         }
 
         var maintenance = new[] { options.Verify, options.Repair, options.Rollback, options.RestoreSaves };
         if (maintenance.Count(flag => flag) > 1)
         {
-            error = "Use only one of --verify, --repair, --rollback, --restore-saves.";
+            error = "Choose one maintenance action at a time.";
             return false;
         }
         if (maintenance.Any(flag => flag) && (options.Install || options.Update || options.Uninstall))

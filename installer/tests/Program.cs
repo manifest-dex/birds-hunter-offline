@@ -237,7 +237,7 @@ if (Environment.ProcessPath is { } exePath)
         Check("Add/Remove Programs entry is written", key != null);
         if (key != null)
         {
-            CheckEqual("uninstall string points at this exe", (string?)key.GetValue("UninstallString"), $"\"{exePath}\" --uninstall");
+            CheckEqual("uninstall string opens the app without command arguments", (string?)key.GetValue("UninstallString"), $"\"{exePath}\"");
             CheckEqual("display version drops the v prefix", (string?)key.GetValue("DisplayVersion"), "9.9.9");
             CheckEqual("install location is the game folder", (string?)key.GetValue("InstallLocation"), scratchGame);
             Check("estimated size is recorded", key.GetValue("EstimatedSize") is 2);
@@ -274,7 +274,7 @@ var exactAssets = new GameRelease("v9.9.9", "", "", DateTimeOffset.UtcNow, new[]
 Check("the exact asset names are matched",
     exactAssets.ModPackage?.Name == GameRelease.ModArchiveName && exactAssets.Installer?.Name == GameRelease.InstallerName);
 
-// Command line: pinning a tag, channels, repo override and mutually exclusive maintenance commands.
+// The desktop engine protocol: pinning a tag, channels, release source and maintenance commands.
 Check("install with a tag pins that tag",
     Options.TryParse(new[] { "install", "v1.0.0" }, out var pinned, out _) && pinned.InstallTag == "v1.0.0");
 Check("install without a tag uses latest",
@@ -289,7 +289,7 @@ Check("repo without owner rejected", !Options.TryParse(new[] { "repo", "fork" },
 Check("two maintenance commands are rejected", !Options.TryParse(new[] { "verify", "repair" }, out _, out _));
 Check("verify parses", Options.TryParse(new[] { "verify" }, out var verifyOption, out _) && verifyOption.Verify);
 Check("rollback parses", Options.TryParse(new[] { "rollback" }, out var rollbackOption, out _) && rollbackOption.Rollback);
-Check("--restore-saves parses",
+Check("restore-saves command parses",
     Options.TryParse(new[] { "restore-saves" }, out var restoreOption, out _) && restoreOption.RestoreSaves);
 
 // Release manifest: an archive proves which version it was built for and that its bytes are unchanged.

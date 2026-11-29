@@ -19,21 +19,31 @@ fn command(program: &str) -> Command {
     cmd
 }
 
-/// Check both machine-wide and per-user WebView2 installs.
+/// Check the documented WebView2 runtime registration keys and require a real runtime version.
 #[tauri::command]
 async fn check_webview2() -> Result<bool, String> {
     let keys = [
-        r"HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{EA32B935-BC57-47C0-9A5A-30C7C5DE8C17}",
-        r"HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{EA32B935-BC57-47C0-9A5A-30C7C5DE8C17}",
-        r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{EA32B935-BC57-47C0-9A5A-30C7C5DE8C17}",
+        r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        r"HKCU\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        r"HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
     ];
     for key in keys {
         let result = command("reg")
-            .args(["query", key])
+            .args(["query", key, "/v", "pv"])
             .output()
             .map_err(|e| format!("Failed to query the WebView2 registry: {e}"))?;
         if result.status.success() {
-            return Ok(true);
+            let output = String::from_utf8_lossy(&result.stdout);
+            let version = output
+                .lines()
+                .find(|line| line.split_whitespace().any(|part| part.eq_ignore_ascii_case("REG_SZ")))
+                .and_then(|line| line.split_whitespace().last());
+            if version
+                .and_then(|text| text.split('.').map(str::parse::<u32>).collect::<Result<Vec<_>, _>>().ok())
+                .is_some_and(|parts| !parts.is_empty() && parts.iter().any(|part| *part > 0))
+            {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
