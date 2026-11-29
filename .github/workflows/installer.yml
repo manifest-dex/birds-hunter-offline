@@ -191,12 +191,28 @@ jobs:
           "size=$([math]::Round((Get-Item $zip).Length / 1MB, 1))" >> $env:GITHUB_OUTPUT
           Write-Host "desktop app: $zip ($hash)"
 
-      - name: Prepare the bootstrap download
+      - name: Prepare the bootstrap executable
         id: bootstrap
         shell: pwsh
         run: |
-          $asset = 'out/BirdsHunterOffline-Installer.bat'
-          Copy-Item installer.bat $asset -Force
+          $source = 'release-assets/BirdsHunterOffline-Installer.exe'
+          $asset = 'out/BirdsHunterOffline-Installer.exe'
+          if (-not (Test-Path $source)) { throw "the converted bootstrap exe is missing: $source" }
+          $bytes = [IO.File]::ReadAllBytes($source)
+          if ($bytes.Length -lt 256 -or [Text.Encoding]::ASCII.GetString($bytes, 0, 2) -ne 'MZ') {
+            throw "the converted bootstrap is not a valid Windows executable"
+          }
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          if ($pe -lt 64 -or $pe + 0x68 -gt $bytes.Length -or [Text.Encoding]::ASCII.GetString($bytes, $pe, 4) -ne "PE`0`0") {
+            throw "the converted bootstrap has an invalid PE header"
+          }
+          $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+          $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 24 + 0x44)
+          $ascii = [Text.Encoding]::ASCII.GetString($bytes)
+          if ($machine -ne 0x8664 -or $subsystem -ne 3 -or $ascii -notmatch 'requireAdministrator') {
+            throw "the bootstrap must be 64-bit, console-visible, and request administrator privileges"
+          }
+          Copy-Item $source $asset -Force
           $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
           "$hash  $(Split-Path $asset -Leaf)" | Set-Content "$asset.sha256" -Encoding ascii
           "hash=$hash" >> $env:GITHUB_OUTPUT
@@ -209,7 +225,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ steps.version.outputs.tag }}"
-          gh release upload $tag "${{ steps.gui.outputs.zip }}" "${{ steps.gui.outputs.zip }}.sha256" out/BirdsHunterOffline-Installer.bat out/BirdsHunterOffline-Installer.bat.sha256 --clobber
+          gh release upload $tag "${{ steps.gui.outputs.zip }}" "${{ steps.gui.outputs.zip }}.sha256" out/BirdsHunterOffline-Installer.exe out/BirdsHunterOffline-Installer.exe.sha256 --clobber
           if ($LASTEXITCODE -ne 0) { throw "uploading the desktop app or bootstrap failed" }
 
       - name: Write release notes with checksums
@@ -263,7 +279,7 @@ jobs:
             "| File | Size | SHA-256 |",
             "| --- | --- | --- |",
             "| ``BirdsHunterOffline-Installer-$version-win64.zip`` (desktop app) | ${{ steps.gui.outputs.size }} MB | ``${{ steps.gui.outputs.hash }}`` |",
-            "| ``BirdsHunterOffline-Installer.bat`` (bootstrap) | ${{ steps.bootstrap.outputs.size }} | ``${{ steps.bootstrap.outputs.hash }}`` |"
+            "| ``BirdsHunterOffline-Installer.exe`` (bootstrap) | ${{ steps.bootstrap.outputs.size }} | ``${{ steps.bootstrap.outputs.hash }}`` |"
           )
           if ($zipAsset) {
             $zipDigest = if ($zipAsset.digest) { $zipAsset.digest -replace '^sha256:', '' } else { "see the asset digest" }
@@ -282,6 +298,7 @@ jobs:
             "",
             '```powershell',
             "Get-FileHash .\BirdsHunterOffline-Installer-$version-win64.zip -Algorithm SHA256",
+            "Get-FileHash .\BirdsHunterOffline-Installer.exe -Algorithm SHA256",
             "Get-FileHash .\BirdsHunterOffline.zip -Algorithm SHA256",
             '```',
             "",

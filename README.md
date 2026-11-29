@@ -21,8 +21,10 @@ line uses, without a console:
 
 Each release is one version of the mod and desktop installer together: it carries
 `BirdsHunterOffline-Installer-<version>-win64.zip` (the Tauri app with its engine bundled inside), the
-`BirdsHunterOffline-Installer.bat` bootstrap, and `BirdsHunterOffline.zip` (the mod archive). The console engine
+`BirdsHunterOffline-Installer.exe` bootstrap, and `BirdsHunterOffline.zip` (the mod archive). The console engine
 is not published as a separate download.
+
+The bootstrap's batch source remains in `installer.bat`; the converted Windows executable is published for downloads.
 
 ### Option 1: Desktop app (recommended)
 1. Download `BirdsHunterOffline-Installer-<version>-win64.zip` from the [latest release](https://github.com/manifest-dex/birds-hunter-offline/releases/latest).
@@ -59,11 +61,12 @@ profile and the window can still verify or uninstall it.
 
 ### Verifying a download
 
-Every release lists SHA-256 hashes and ships `.sha256` sidecars for its downloads. Compare the desktop and mod
-archives before running or extracting them:
+Every release lists SHA-256 hashes and ships `.sha256` sidecars for its downloads. Compare the bootstrap,
+desktop, and mod archives before running or extracting them:
 
 ```powershell
 Get-FileHash .\BirdsHunterOffline-Installer-1.2.0-win64.zip -Algorithm SHA256
+Get-FileHash .\BirdsHunterOffline-Installer.exe -Algorithm SHA256
 Get-FileHash .\BirdsHunterOffline.zip -Algorithm SHA256
 ```
 

@@ -6,10 +6,13 @@ One release per version. `vX.Y.Z` carries:
 | --- | --- |
 | `BirdsHunterOffline-Installer-X.Y.Z-win64.zip` | The desktop app: Tauri GUI + the engine in `installer\` |
 | `BirdsHunterOffline-Installer-X.Y.Z-win64.zip.sha256` | Its checksum |
-| `BirdsHunterOffline-Installer.bat` + `.sha256` | The Windows bootstrap downloader |
+| `BirdsHunterOffline-Installer.exe` + `.sha256` | The Windows bootstrap downloader (converted from `installer.bat`) |
 | `BirdsHunterOffline.zip` | The mod archive, uploaded by hand from a machine with the game |
 
-The console engine is bundled inside the Tauri desktop ZIP and is not published as a separate download.
+The console engine is bundled inside the Tauri desktop ZIP and is not published as a separate download. The bootstrap
+source remains in `installer.bat`; its converted executable is stored at `release-assets/BirdsHunterOffline-Installer.exe`.
+When changing the batch source, reconvert it with the documented 64-bit console, administrator, visible-output,
+UPX-disabled settings and replace that executable before releasing.
 
 The release workflow refuses to attach anything to a release without the mod archive, and refuses an archive
 that does not carry a manifest for that tag.
@@ -49,7 +52,7 @@ Publishing runs `.github/workflows/installer.yml`, which:
 2. downloads `BirdsHunterOffline.zip` and verifies every file against its manifest and the tag's commit,
 3. builds and tests the engine, then optionally signs it before bundling it inside the Tauri app,
 4. builds the Tauri GUI against that engine and uploads `BirdsHunterOffline-Installer-X.Y.Z-win64.zip` and the
-   `BirdsHunterOffline-Installer.bat` bootstrap, each with its `.sha256` sidecar, after asserting the GUI exe is
+   `BirdsHunterOffline-Installer.exe` bootstrap, each with its `.sha256` sidecar, after asserting the GUI exe is
    a GUI-subsystem binary carrying the comctl32 v6 manifest,
 5. rewrites the notes from the commits since the previous release and retitles the release after the tag.
 
