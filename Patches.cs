@@ -49,6 +49,11 @@ namespace BirdsHunterOffline
             Hook(typeof(PlayfabHunt), "ClaimDailyQuest", nameof(ClaimQuest));
             Hook(typeof(PlayfabHunt), "ClaimWeeklyQuest", nameof(ClaimQuest));
             Hook(typeof(PlayfabHunt), "GetLeaderboard", nameof(GetLeaderboard));
+            Hook(typeof(PlayfabHunt), "GetDogsOwned", nameof(GetDogsOwned));
+            Hook(typeof(PlayfabHunt), "GetDogStore", nameof(GetDogStore));
+            Hook(typeof(PlayfabHunt), "PurchaseDog", nameof(PurchaseDog));
+            Hook(typeof(PlayfabHunt), "EquipDog", nameof(EquipDog));
+            Hook(typeof(PlayfabHunt), "SetShownFeature", nameof(SetShownFeature));
         }
 
         static void Hook(Type t, string method, string prefix)
@@ -133,6 +138,7 @@ namespace BirdsHunterOffline
                 var r = new GetTitleDataResult();
                 var d = new Il2CppSystem.Collections.Generic.Dictionary<string, string>();
                 d["progression"] = LocalServer.Progression();
+                d["dogStatRanges"] = LocalServer.DogStatRanges();
                 r.Data = d;
                 Plugin.Log.LogInfo("[server] GetTitleData");
                 __1?.Invoke(r);
@@ -172,6 +178,12 @@ namespace BirdsHunterOffline
         static bool GetGrantDailyShells(Il2CppSystem.Action<JSONObject> __0) { Reply(__0, "GetGrantDailyShells", LocalServer.DailyShells); return false; }
         static bool GetDeveloperNote(Il2CppSystem.Action<JSONObject> __0) { Reply(__0, "GetDeveloperNote", LocalServer.DeveloperNote); return false; }
         static bool GetSteamCoinPacks(Il2CppSystem.Action<JSONObject> __0) { Reply(__0, "GetSteamCoinPacks", LocalServer.CoinPacks); return false; }
+
+        static bool GetDogsOwned(Il2CppSystem.Action<JSONObject> __0) { Reply(__0, "GetDogsOwned", LocalServer.DogsOwned); return false; }
+        static bool GetDogStore(Il2CppSystem.Action<JSONObject> __0) { Reply(__0, "GetDogStore", LocalServer.DogStore); return false; }
+        static bool PurchaseDog(string __0, Il2CppSystem.Action<JSONObject> __1) { Reply(__1, "PurchaseDog " + __0, () => LocalServer.PurchaseDog(__0)); return false; }
+        static bool EquipDog(string __0, Il2CppSystem.Action<JSONObject> __1) { Reply(__1, "EquipDog " + __0, () => LocalServer.EquipDog(__0)); return false; }
+        static bool SetShownFeature(string __0, Il2CppSystem.Action<JSONObject> __1) { Reply(__1, "SetShownFeature " + __0, () => LocalServer.ShownFeature(__0)); return false; }
 
         static bool EquipShotgun(string __0, Il2CppSystem.Action<JSONObject> __1) { Reply(__1, "EquipShotgun " + __0, () => LocalServer.Equip(__0)); return false; }
         static bool PurchaseShotgun(string __0, Il2CppSystem.Action<JSONObject> __1) { Reply(__1, "PurchaseShotgun " + __0, () => LocalServer.PurchaseShotgun(__0)); return false; }

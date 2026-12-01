@@ -106,6 +106,14 @@ namespace BirdsHunterOffline
                     .Select(s => new LocalServer.LevelInfo { Name = s.sceneName, LoadName = s.sceneLoadName }).ToList();
             };
 
+            LocalServer.DogProvider = () =>
+            {
+                var arr = GameManager.instance?.data?.dogsSO;
+                var list = arr != null && arr.Count > 0 ? arr.Where(d => d != null).ToList() : Find<Dogs_SO>();
+                return list.Where(d => !string.IsNullOrEmpty(d.dogName)).GroupBy(d => d.dogName).Select(g => g.First())
+                    .Select(d => new LocalServer.DogInfo { Name = d.dogName, Currency = d.dogCurrency, Price = d.dogPrice }).ToList();
+            };
+
             LocalServer.BirdProvider = () => Enum.GetNames(typeof(BirdType)).ToList();
         }
 

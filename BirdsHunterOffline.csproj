@@ -19,6 +19,11 @@
     <ReleaseManifestToolProject Condition="'$(ReleaseManifestToolProject)' == ''">$(MSBuildThisFileDirectory)tools/ReleaseManifest/ReleaseManifest.csproj</ReleaseManifestToolProject>
   </PropertyGroup>
 
+  <!-- The installer, tools and desktop app live in sub-folders; only the mod's own sources belong here. -->
+  <ItemGroup>
+    <Compile Remove="installer/**;tools/**;tauri/**;bin/**;obj/**;graft/**" />
+  </ItemGroup>
+
   <ItemGroup>
     <Reference Include="BepInEx.Core"><HintPath>$(BepInExCore)\BepInEx.Core.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="BepInEx.Unity.IL2CPP"><HintPath>$(BepInExCore)\BepInEx.Unity.IL2CPP.dll</HintPath><Private>false</Private></Reference>

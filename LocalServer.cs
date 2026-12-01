@@ -21,6 +21,8 @@ namespace BirdsHunterOffline
         internal static Func<List<ShellInfo>> ShellProvider = () => new List<ShellInfo>();
         internal static Func<List<LevelInfo>> LevelProvider = () => new List<LevelInfo>();
         internal static Func<List<string>> BirdProvider = () => new List<string>();
+        internal class DogInfo { public string Name, Currency; public int Price; }
+        internal static Func<List<DogInfo>> DogProvider = () => new List<DogInfo>();
 
         // ---- persistent state ----
         static string _path;
@@ -123,6 +125,13 @@ namespace BirdsHunterOffline
             }
             PutShells(shells);
 
+            var dogs = DogProvider();
+            var ownedDogs = GetSet("ownedDogs");
+            if (Plugin.UnlockEverything.Value) foreach (var d in dogs) ownedDogs.Add(d.Name);
+            PutSet("ownedDogs", ownedDogs);
+            var eqDog = GetStr("equippedDog", "");
+            if (!string.IsNullOrEmpty(eqDog) && !ownedDogs.Contains(eqDog)) _s["equippedDog"] = "";
+
             var eq = GetStr("equipped", null);
             if (string.IsNullOrEmpty(eq) || !owned.Contains(eq)) _s["equipped"] = owned.FirstOrDefault() ?? "";
             Save();
@@ -145,9 +154,64 @@ namespace BirdsHunterOffline
                 ["ownedShotguns"] = owned,
                 ["unlockedLevels"] = lev,
                 ["equippedShotgun"] = GetStr("equipped", ""),
+                ["seenFeatures"] = SeenArray(),
                 ["money"] = GetInt("money", 0),
                 ["levelStats"] = new JsonObject { ["level"] = Level, ["currentXP"] = GetInt("xp", 0), ["targetXP"] = TargetXp(Level) }
             };
+        }
+
+        static JsonArray SeenArray() { var a = new JsonArray(); foreach (var f in GetSet("seenFeatures")) a.Add(f); return a; }
+
+        // ---- dogs ----
+        static JsonObject DogJson(DogInfo d, int index)
+            => new JsonObject
+            {
+                ["dogName"] = d.Name, ["dogLevel"] = 1, ["dogType"] = d.Name, ["dogDescription"] = "",
+                ["dogCurrency"] = string.IsNullOrEmpty(d.Currency) ? "money" : d.Currency, ["dogPrice"] = d.Price,
+                ["stats"] = new JsonObject { ["detection"] = 1f, ["retrieval"] = 1f, ["patience"] = 1f, ["positioning"] = 1f },
+                ["hunting"] = ""
+            };
+
+        internal static string DogsOwned()
+        {
+            Sync();
+            var all = DogProvider(); var owned = GetSet("ownedDogs"); var a = new JsonArray();
+            for (int i = 0; i < all.Count; i++) if (owned.Contains(all[i].Name)) a.Add(DogJson(all[i], i));
+            return new JsonObject { ["dogEquiped"] = GetStr("equippedDog", ""), ["dogsOwned"] = a }.ToJsonString();
+        }
+
+        internal static string DogStore()
+        {
+            var all = DogProvider(); var a = new JsonArray();
+            for (int i = 0; i < all.Count; i++) a.Add(DogJson(all[i], i));
+            return new JsonObject { ["dogs"] = a }.ToJsonString();
+        }
+
+        internal static string PurchaseDog(string name)
+        {
+            var d = DogProvider().FirstOrDefault(x => x.Name == name);
+            var owned = GetSet("ownedDogs");
+            if (d != null && !owned.Contains(name))
+            {
+                if (string.IsNullOrEmpty(d.Currency) || d.Currency.ToLowerInvariant().Contains("money") || d.Currency.ToLowerInvariant().Contains("coin"))
+                    _s["money"] = Math.Max(0, GetInt("money", 0) - d.Price);
+                owned.Add(name); PutSet("ownedDogs", owned); Save();
+            }
+            return Union();
+        }
+
+        internal static string EquipDog(string name)
+        {
+            if (GetSet("ownedDogs").Contains(name)) { _s["equippedDog"] = name; Save(); }
+            return DogsOwned();
+        }
+
+        internal static string ShownFeature(string feature)
+        {
+            var set = GetSet("seenFeatures");
+            bool had = !set.Add(feature);
+            PutSet("seenFeatures", set); Save();
+            return new JsonObject { ["seen"] = true, ["seenFeatures"] = SeenArray() }.ToJsonString();
         }
 
         static JsonObject Quests() => new JsonObject { ["asOf"] = "", ["weekOf"] = "", ["entries"] = new JsonArray() };
@@ -228,6 +292,23 @@ namespace BirdsHunterOffline
             var prog = new JsonObject { ["upgrades"] = JsonNode.Parse(up.ToJsonString()) };
             return new JsonObject { ["Progression"] = prog, ["upgrades"] = up }.ToJsonString();
         }
+
+        static JsonArray Ramp(float a, float b, int n = 11)
+        {
+            var r = new JsonArray();
+            for (int i = 0; i < n; i++) r.Add(a + (b - a) * i / (n - 1));
+            return r;
+        }
+
+        /// <summary>Per-stat-level value tables the dog UI/AI read (stat 0..10 mapped onto each range).</summary>
+        internal static string DogStatRanges()
+            => new JsonObject
+            {
+                ["detection"] = new JsonObject { ["stalkDetectRange"] = Ramp(5f, 20f) },
+                ["retrieval"] = new JsonObject { ["runSpeed"] = Ramp(3f, 8f), ["sniffPoints"] = Ramp(1f, 6f) },
+                ["patience"] = new JsonObject { ["stalkCrouchDuration"] = Ramp(1f, 6f), ["stalkHoldFleeDistance"] = Ramp(3f, 12f), ["stalkCooldown"] = Ramp(10f, 2f) },
+                ["positioning"] = new JsonObject { ["flushTowardPlayerChance"] = Ramp(0.1f, 0.9f) }
+            }.ToJsonString();
 
         internal static string IncrementalStats()
         {
