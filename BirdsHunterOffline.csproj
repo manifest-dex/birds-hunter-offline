@@ -10,7 +10,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <!-- Must equal the release tag: the packaged archive records it and the release workflow checks it. -->
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <GamePath Condition="'$(GamePath)' == ''">..\..</GamePath>
     <BepInExCore>$(GamePath)\BepInEx\core</BepInExCore>
     <Interop>$(GamePath)\BepInEx\interop</Interop>
